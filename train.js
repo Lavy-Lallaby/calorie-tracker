@@ -1129,6 +1129,10 @@ function renderWeightAndBodyComp() {
             </div>
         `;
     }
+
+    if (typeof renderBodyCompositionChart === 'function') {
+        renderBodyCompositionChart();
+    }
 }
 
 var bodyChartRange = (typeof bodyChartRange !== 'undefined') ? bodyChartRange : '7d'; // '7d' | '1m' | '6m' | '1y'
