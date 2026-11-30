@@ -505,6 +505,10 @@ function applyDownloadedDbToState(remoteDb) {
         window.pantryItems = remoteDb.pantry;
         localStorage.setItem('fitTracker_pantry', JSON.stringify(remoteDb.pantry));
     }
+    if (Array.isArray(remoteDb.recipes)) {
+        window.savedRecipes = remoteDb.recipes;
+        localStorage.setItem('fitTracker_recipes', JSON.stringify(remoteDb.recipes));
+    }
     if (remoteDb.gear) {
         window.gearState = remoteDb.gear;
         localStorage.setItem('fitTracker_gear_state', JSON.stringify(remoteDb.gear));
@@ -527,6 +531,7 @@ function buildDbPayload() {
         exercisePhotosMap: window.exercisePhotosMap || JSON.parse(localStorage.getItem('fitTracker_ex_photos') || '{}'),
         trips: window.savedTrips || JSON.parse(localStorage.getItem('fitTracker_trips') || '[]'),
         pantry: window.pantryItems,
+        recipes: window.savedRecipes || JSON.parse(localStorage.getItem('fitTracker_recipes') || '[]'),
         gear: window.gearState,
         car: window.carData
     };
