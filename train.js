@@ -1130,3 +1130,201 @@ function renderWeightAndBodyComp() {
         `;
     }
 }
+
+var bodyChartRange = (typeof bodyChartRange !== 'undefined') ? bodyChartRange : '7d'; // '7d' | '1m' | '6m' | '1y'
+var bodyChartMetric = (typeof bodyChartMetric !== 'undefined') ? bodyChartMetric : 'weight';
+
+var BODY_METRICS_CONFIG = [
+    { key: 'weight', label: 'น้ำหนัก', unit: 'kg' },
+    { key: 'fat', label: 'ไขมัน', unit: '%' },
+    { key: 'visceral', label: 'ช่องท้อง', unit: '' },
+    { key: 'water', label: 'น้ำในตัว', unit: '%' },
+    { key: 'leftSide', label: 'แขน-ขาซ้าย', unit: '%' },
+    { key: 'rightSide', label: 'แขน-ขาขวา', unit: '%' }
+];
+
+function setBodyChartRange(range) {
+    if (['7d', '1m', '6m', '1y'].indexOf(range) !== -1) {
+        bodyChartRange = range;
+    }
+    renderBodyCompositionChart();
+}
+
+function setBodyChartMetric(metricKey) {
+    var found = BODY_METRICS_CONFIG.some(function (m) { return m.key === metricKey; });
+    bodyChartMetric = found ? metricKey : 'weight';
+    renderBodyCompositionChart();
+}
+
+function avgValidNumbers(arr) {
+    var nums = arr.filter(function (v) { return v !== null && v !== undefined && v !== '' && !isNaN(Number(v)); }).map(Number);
+    if (!nums.length) return null;
+    var sum = nums.reduce(function (acc, n) { return acc + n; }, 0);
+    return Math.round((sum / nums.length) * 100) / 100;
+}
+
+function getDayMetricValue(dayObj, metricKey) {
+    if (!dayObj || typeof dayObj !== 'object') return null;
+    var bc = (dayObj.bodyComp && typeof dayObj.bodyComp === 'object') ? dayObj.bodyComp : {};
+
+    if (metricKey === 'weight') {
+        var w = parseFloat(dayObj.weight);
+        return (!isNaN(w) && w > 0) ? w : null;
+    }
+    if (metricKey === 'fat') {
+        var f = parseFloat(bc.fatPct);
+        return !isNaN(f) ? f : null;
+    }
+    if (metricKey === 'visceral') {
+        var v = parseFloat(bc.visceral);
+        return !isNaN(v) ? v : null;
+    }
+    if (metricKey === 'water') {
+        var wt = parseFloat(bc.waterPct);
+        return !isNaN(wt) ? wt : null;
+    }
+    if (metricKey === 'leftSide') {
+        return avgValidNumbers([bc.armL, bc.legL]);
+    }
+    if (metricKey === 'rightSide') {
+        return avgValidNumbers([bc.armR, bc.legR]);
+    }
+    return null;
+}
+
+function parseDateKeyToTimestamp(dateKey) {
+    if (!dateKey || typeof dateKey !== 'string') return NaN;
+    var parts = dateKey.split('-');
+    if (parts.length !== 3) return NaN;
+    return new Date(Number(parts[0]), Number(parts[1]) - 1, Number(parts[2])).getTime();
+}
+
+function getSeriesPointsForRange(metricKey, range) {
+    var anchorTs = parseDateKeyToTimestamp(currentDateKey);
+    if (isNaN(anchorTs)) anchorTs = Date.now();
+
+    var daysMap = { '7d': 7, '1m': 30, '6m': 180, '1y': 365 };
+    var days = daysMap[range] || 7;
+    var startTs = anchorTs - ((days - 1) * 24 * 60 * 60 * 1000);
+
+    var keys = Object.keys(allMealsHistory || {}).sort();
+    var points = [];
+
+    keys.forEach(function (k) {
+        var ts = parseDateKeyToTimestamp(k);
+        if (isNaN(ts) || ts < startTs || ts > anchorTs) return;
+        var val = getDayMetricValue(allMealsHistory[k], metricKey);
+        if (val !== null) {
+            points.push({
+                dateKey: k,
+                label: k.slice(5), // MM-DD
+                val: val
+            });
+        }
+    });
+
+    return points;
+}
+
+function buildMultiPeriodSvg(points, unit) {
+    if (!points.length) {
+        return '<div class="text-[11px] text-slate-400 py-6 text-center bg-slate-900/70 rounded-xl border border-slate-800/80">ยังไม่มีข้อมูลตัวชี้วัดนี้ในช่วงเวลาที่เลือก</div>';
+    }
+
+    var w = 320;
+    var h = 112;
+    var padX = 20;
+    var padY = 16;
+
+    var vals = points.map(function (p) { return p.val; });
+    var minV = Math.min.apply(null, vals);
+    var maxV = Math.max.apply(null, vals);
+    var span = maxV - minV;
+    if (span === 0) {
+        minV = minV - 1;
+        maxV = maxV + 1;
+        span = 2;
+    }
+
+    var coords = points.map(function (p, idx) {
+        var x = points.length === 1
+            ? w / 2
+            : padX + (idx / (points.length - 1)) * (w - padX * 2);
+        var y = h - padY - ((p.val - minV) / span) * (h - padY * 2);
+        return { x: x.toFixed(1), y: y.toFixed(1), val: p.val, dateKey: p.dateKey };
+    });
+
+    var poly = coords.map(function (c) { return c.x + ',' + c.y; }).join(' ');
+    var dots = coords.map(function (c) {
+        return '<circle cx="' + c.x + '" cy="' + c.y + '" r="3.2" fill="#34d399" stroke="#0f172a" stroke-width="1.5"><title>' + c.dateKey + ': ' + c.val + (unit ? ' ' + unit : '') + '</title></circle>';
+    }).join('');
+
+    return [
+        '<div class="bg-slate-900/85 rounded-xl border border-slate-800/90 p-2">',
+        '<svg viewBox="0 0 ' + w + ' ' + h + '" class="w-full h-28 overflow-visible">',
+        '<line x1="' + padX + '" y1="' + padY + '" x2="' + (w - padX) + '" y2="' + padY + '" stroke="#334155" stroke-width="1" stroke-dasharray="3 3" />',
+        '<line x1="' + padX + '" y1="' + (h - padY) + '" x2="' + (w - padX) + '" y2="' + (h - padY) + '" stroke="#334155" stroke-width="1" stroke-dasharray="3 3" />',
+        '<polyline fill="none" stroke="#10b981" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" points="' + poly + '" />',
+        dots,
+        '</svg>',
+        '<div class="flex items-center justify-between text-[10px] text-slate-400 mt-1 px-1">',
+        '<span>จาก: ' + points[0].dateKey + ' (' + points[0].val + (unit ? ' ' + unit : '') + ')</span>',
+        '<span>' + points.length + ' จุด</span>',
+        '<span>ถึง: ' + points[points.length - 1].dateKey + ' (' + points[points.length - 1].val + (unit ? ' ' + unit : '') + ')</span>',
+        '</div>',
+        '</div>'
+    ].join('');
+}
+
+function renderBodyCompositionChart() {
+    var box = document.getElementById('body-composition-chart-box');
+    if (!box) return;
+
+    var metricObj = BODY_METRICS_CONFIG.find(function (m) { return m.key === bodyChartMetric; }) || BODY_METRICS_CONFIG[0];
+    var points = getSeriesPointsForRange(metricObj.key, bodyChartRange);
+
+    var diffHtml = '<span class="text-slate-400">เพิ่ม/ลด: -</span>';
+    if (points.length >= 2) {
+        var diff = Math.round((points[points.length - 1].val - points[0].val) * 100) / 100;
+        var sign = diff > 0 ? '+' : '';
+        var isLowerBetter = (metricObj.key === 'weight' || metricObj.key === 'fat' || metricObj.key === 'visceral');
+        var diffCls = diff === 0
+            ? 'text-slate-300'
+            : ((isLowerBetter ? diff < 0 : diff > 0) ? 'text-emerald-400 font-bold' : 'text-rose-400 font-bold');
+        diffHtml = '<span class="' + diffCls + '">เพิ่ม/ลด: ' + sign + diff + (metricObj.unit ? ' ' + metricObj.unit : '') + '</span>';
+    } else if (points.length === 1) {
+        diffHtml = '<span class="text-slate-300">ล่าสุด: ' + points[0].val + (metricObj.unit ? ' ' + metricObj.unit : '') + '</span>';
+    }
+
+    var ranges = [
+        { id: '7d', label: '7 วัน' },
+        { id: '1m', label: '1 เดือน' },
+        { id: '6m', label: '6 เดือน' },
+        { id: '1y', label: '1 ปี' }
+    ];
+
+    box.innerHTML = [
+        '<div class="bg-slate-950/80 p-3 rounded-2xl border border-slate-800 space-y-2.5">',
+        '<div class="flex items-center justify-between gap-2 flex-wrap">',
+        '<span class="text-xs font-bold text-white"><i class="fa-solid fa-chart-line text-emerald-400 mr-1.5"></i>กราฟย้อนหลังสัดส่วน & น้ำหนัก</span>',
+        '<div class="flex bg-slate-900 p-0.5 rounded-lg border border-slate-800 text-[10px]">',
+        ranges.map(function (r) {
+            var act = bodyChartRange === r.id;
+            return '<button type="button" onclick="setBodyChartRange(\'' + r.id + '\')" class="px-2 py-0.5 rounded-md font-semibold transition ' + (act ? 'bg-emerald-600 text-white' : 'text-slate-400') + '">' + r.label + '</button>';
+        }).join(''),
+        '</div>',
+        '</div>',
+        '<div class="grid grid-cols-3 gap-1 text-[10px]">',
+        BODY_METRICS_CONFIG.map(function (m) {
+            var active = bodyChartMetric === m.key;
+            return '<button type="button" onclick="setBodyChartMetric(\'' + m.key + '\')" class="py-1 px-1.5 rounded-lg font-semibold border truncate transition ' + (active ? 'bg-purple-600 text-white border-purple-400' : 'bg-slate-900 text-slate-300 border-slate-800') + '">' + m.label + '</button>';
+        }).join(''),
+        '</div>',
+        '<div class="flex items-center justify-between text-[11px] px-0.5">',
+        '<span class="text-slate-300">รายการ: <b class="text-purple-300">' + metricObj.label + '</b></span>',
+        diffHtml,
+        '</div>',
+        buildMultiPeriodSvg(points, metricObj.unit),
+        '</div>'
+    ].join('');
+}
