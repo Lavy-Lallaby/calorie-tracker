@@ -23,6 +23,32 @@ window.savedWheyBrands = JSON.parse(localStorage.getItem('fitTracker_whey_brands
     }
 ];
 
+window.savedRecipes = JSON.parse(localStorage.getItem('fitTracker_recipes') || 'null') || [
+    {
+        id: 'rcp_eggroll',
+        name: 'ไข่ม้วน',
+        category: 'savory',
+        ingredients: ['ไข่ไก่ 2 ฟอง', 'ผงปรุงรส'],
+        steps: [
+            'ตอกไข่ใส่ภาชนะ',
+            'ตีไข่ให้เนียนเข้ากัน',
+            'ปรุงรส',
+            'ตั้งกะทะใส่น้ำมัน',
+            'เทน้ำมันออก',
+            'เอาผ้า/กระดาษซับน้ำมันทาบางๆ',
+            'เทไข่',
+            'รอไข่เซ็ตตัว และ ม้วน',
+            'เทไข่เพิ่ม',
+            'ทำวนไปจนไข่หมด'
+        ]
+    }
+];
+
+let activeRecipeCategory = 'all';
+let recipeSearchQuery = '';
+let isRecipeFormOpen = false;
+let editingRecipeId = null;
+let expandedRecipeId = null;
 let selectedWheyId = localStorage.getItem('fitTracker_selected_whey') || window.savedWheyBrands[0]?.id || '';
 let isAddingWheyFormOpen = false;
 let savedProteinDeals = JSON.parse(localStorage.getItem('fitTracker_pvs_deals') || '[]');
@@ -32,6 +58,7 @@ let tetrisSeed = 0;
 // 1. Entry Point สำหรับ Render หน้า Add-ons ทั้งหมด
 // ------------------------------------------
 function renderAddonsPage() {
+    renderRecipeBookCard();
     renderWheyBoosterCard();
     renderOutdoorTripCard();
     renderDinnerTetrisCard();
@@ -40,6 +67,7 @@ function renderAddonsPage() {
 }
 
 function saveAddonsAndSync() {
+    localStorage.setItem('fitTracker_recipes', JSON.stringify(window.savedRecipes)); // <-- เพิ่มบรรทัดนี้
     localStorage.setItem('fitTracker_pantry', JSON.stringify(window.pantryItems));
     localStorage.setItem('fitTracker_whey_brands', JSON.stringify(window.savedWheyBrands));
     localStorage.setItem('fitTracker_selected_whey', selectedWheyId);
@@ -837,4 +865,216 @@ if (typeof getNutrientAdjustments === 'function') {
         }
         return res;
     };
+}
+
+// ------------------------------------------
+// 7. ตำราอาหารส่วนตัว (คาว / หวาน / เครื่องดื่ม)
+// ------------------------------------------
+const RECIPE_CATS = {
+    all:     { label: 'ทั้งหมด',    icon: '📖', badge: 'bg-slate-800 text-slate-300' },
+    savory:  { label: 'ของคาว',     icon: '🍳', badge: 'bg-orange-950/80 text-orange-300 border border-orange-500/30' },
+    dessert: { label: 'ของหวาน',    icon: '🍰', badge: 'bg-pink-950/80 text-pink-300 border border-pink-500/30' },
+    drink:   { label: 'เครื่องดื่ม', icon: '🥤', badge: 'bg-sky-950/80 text-sky-300 border border-sky-500/30' }
+};
+
+function setRecipeCategory(cat) {
+    activeRecipeCategory = cat;
+    renderRecipeBookCard();
+}
+
+function setRecipeSearch(val) {
+    recipeSearchQuery = val || '';
+    renderRecipeBookCard();
+}
+
+function toggleRecipeForm(editId = null) {
+    if (editId) {
+        editingRecipeId = editId;
+        isRecipeFormOpen = true;
+    } else {
+        editingRecipeId = null;
+        isRecipeFormOpen = !isRecipeFormOpen;
+    }
+    renderRecipeBookCard();
+}
+
+function toggleExpandRecipe(id) {
+    expandedRecipeId = (expandedRecipeId === id) ? null : id;
+    renderRecipeBookCard();
+}
+
+function saveRecipeItem() {
+    const name = (document.getElementById('rcp-name')?.value || '').trim();
+    const category = document.getElementById('rcp-category')?.value || 'savory';
+    const rawIng = (document.getElementById('rcp-ingredients')?.value || '').trim();
+    const rawSteps = (document.getElementById('rcp-steps')?.value || '').trim();
+
+    if (!name) {
+        alert('กรุณาใส่ชื่อเมนูก่อนบันทึกครับ');
+        return;
+    }
+
+    const ingredients = rawIng.split('\n').map(s => s.replace(/^\d+[\.\)\-\s]+/, '').trim()).filter(Boolean);
+    const steps = rawSteps.split('\n').map(s => s.replace(/^\d+[\.\)\-\s]+/, '').trim()).filter(Boolean);
+
+    if (editingRecipeId) {
+        const idx = window.savedRecipes.findIndex(r => r.id === editingRecipeId);
+        if (idx > -1) {
+            window.savedRecipes[idx] = { ...window.savedRecipes[idx], name, category, ingredients, steps };
+        }
+        expandedRecipeId = editingRecipeId;
+    } else {
+        const newId = 'rcp_' + Date.now();
+        window.savedRecipes.unshift({ id: newId, name, category, ingredients, steps });
+        expandedRecipeId = newId;
+    }
+
+    isRecipeFormOpen = false;
+    editingRecipeId = null;
+    saveAddonsAndSync();
+    renderRecipeBookCard();
+}
+
+function deleteRecipeItem(id) {
+    if (!confirm('ต้องการลบสูตรอาหารนี้ใช่ไหม?')) return;
+    window.savedRecipes = window.savedRecipes.filter(r => r.id !== id);
+    if (expandedRecipeId === id) expandedRecipeId = null;
+    saveAddonsAndSync();
+    renderRecipeBookCard();
+}
+
+function renderRecipeBookCard() {
+    const card = document.getElementById('addon-recipe-card');
+    if (!card) return;
+
+    const editingItem = editingRecipeId ? window.savedRecipes.find(r => r.id === editingRecipeId) : null;
+    const filtered = (window.savedRecipes || []).filter(r => {
+        const matchCat = (activeRecipeCategory === 'all') || (r.category === activeRecipeCategory);
+        const q = recipeSearchQuery.trim().toLowerCase();
+        const matchQ = !q || r.name.toLowerCase().includes(q) || (r.ingredients || []).some(i => i.toLowerCase().includes(q));
+        return matchCat && matchQ;
+    });
+
+    card.innerHTML = `
+        <div class="flex items-center justify-between gap-2">
+            <div>
+                <h3 class="text-sm font-bold text-white flex items-center gap-1.5">
+                    <i class="fa-solid fa-book-open text-emerald-400"></i> ตำราอาหารส่วนตัว
+                </h3>
+                <span class="text-[10px] text-slate-400">เก็บสูตรของคาว ของหวาน เครื่องดื่ม พร้อมวัตถุดิบและวิธีทำ</span>
+            </div>
+            <button type="button" onclick="toggleRecipeForm()"
+                class="text-[11px] bg-emerald-500/20 hover:bg-emerald-500/30 border border-emerald-400/40 text-emerald-200 font-bold px-2.5 py-1.5 rounded-xl shrink-0">
+                ${isRecipeFormOpen ? '✕ ปิดฟอร์ม' : '+ เพิ่มสูตรใหม่'}
+            </button>
+        </div>
+
+        ${isRecipeFormOpen ? `
+            <div class="bg-slate-950 border border-emerald-500/40 rounded-2xl p-3 space-y-2.5 text-xs">
+                <div class="font-bold text-emerald-300">${editingItem ? '✏️ แก้ไขสูตรอาหาร' : '📝 เพิ่มสูตรอาหารใหม่'}</div>
+                <div class="grid grid-cols-3 gap-2">
+                    <div class="col-span-2">
+                        <label class="text-[10px] text-slate-400">ชื่อเมนู</label>
+                        <input type="text" id="rcp-name" value="${editingItem ? editingItem.name : ''}" placeholder="เช่น ไข่ม้วน, กะเพราผัดน้ำ"
+                            class="w-full bg-slate-900 border border-slate-800 rounded-xl px-2.5 py-1.5 text-white mt-0.5 focus:outline-none focus:border-emerald-500" />
+                    </div>
+                    <div>
+                        <label class="text-[10px] text-slate-400">หมวดหมู่</label>
+                        <select id="rcp-category" class="w-full bg-slate-900 border border-slate-800 rounded-xl px-2 py-1.5 text-white mt-0.5 focus:outline-none">
+                            <option value="savory"  ${editingItem?.category === 'savory'  ? 'selected' : ''}>🍳 ของคาว</option>
+                            <option value="dessert" ${editingItem?.category === 'dessert' ? 'selected' : ''}>🍰 ของหวาน</option>
+                            <option value="drink"   ${editingItem?.category === 'drink'   ? 'selected' : ''}>🥤 เครื่องดื่ม</option>
+                        </select>
+                    </div>
+                </div>
+                <div>
+                    <label class="text-[10px] text-slate-400">วัตถุดิบ (พิมพ์ 1 บรรทัดต่อ 1 อย่าง — ระบบรันเลขให้เอง)</label>
+                    <textarea id="rcp-ingredients" rows="3" placeholder="ไข่ไก่ 2 ฟอง&#10;ผงปรุงรส"
+                        class="w-full bg-slate-900 border border-slate-800 rounded-xl px-2.5 py-1.5 text-white mt-0.5 focus:outline-none focus:border-emerald-500">${editingItem ? (editingItem.ingredients || []).join('\n') : ''}</textarea>
+                </div>
+                <div>
+                    <label class="text-[10px] text-slate-400">วิธีทำ (พิมพ์ 1 บรรทัดต่อ 1 ขั้นตอน — ระบบรันเลขให้เอง)</label>
+                    <textarea id="rcp-steps" rows="5" placeholder="ตอกไข่ใส่ภาชนะ&#10;ตีไข่ให้เนียนเข้ากัน&#10;ปรุงรส"
+                        class="w-full bg-slate-900 border border-slate-800 rounded-xl px-2.5 py-1.5 text-white mt-0.5 focus:outline-none focus:border-emerald-500">${editingItem ? (editingItem.steps || []).join('\n') : ''}</textarea>
+                </div>
+                <button type="button" onclick="saveRecipeItem()" class="w-full bg-emerald-600 hover:bg-emerald-500 text-white font-bold py-2 rounded-xl">
+                    💾 บันทึกสูตรอาหาร
+                </button>
+            </div>
+        ` : ''}
+
+        <!-- แถบหมวดหมู่ & ช่องค้นหา -->
+        <div class="space-y-2">
+            <div class="grid grid-cols-4 gap-1.5 text-[11px]">
+                ${Object.entries(RECIPE_CATS).map(([key, cfg]) => `
+                    <button type="button" onclick="setRecipeCategory('${key}')"
+                        class="py-1.5 rounded-xl font-semibold border transition ${activeRecipeCategory === key
+                            ? 'bg-emerald-600/25 border-emerald-400 text-emerald-200'
+                            : 'bg-slate-950 border-slate-800 text-slate-400 hover:text-white'}">
+                        ${cfg.icon} ${cfg.label}
+                    </button>
+                `).join('')}
+            </div>
+
+            <input type="text" value="${recipeSearchQuery}" oninput="setRecipeSearch(this.value)"
+                placeholder="🔍 ค้นหาชื่อเมนู หรือวัตถุดิบ..."
+                class="w-full bg-slate-950 border border-slate-800 rounded-xl px-3 py-1.5 text-xs text-white placeholder-slate-500 focus:outline-none focus:border-emerald-500" />
+        </div>
+
+        <!-- รายการสูตรอาหาร -->
+        <div class="space-y-2">
+            ${filtered.length === 0 ? `
+                <div class="text-xs text-slate-400 bg-slate-950/70 p-4 rounded-xl border border-slate-800 text-center">
+                    ยังไม่มีสูตรในหมวดหมู่นี้ กด <b>"+ เพิ่มสูตรใหม่"</b> ด้านบนได้เลยครับ
+                </div>
+            ` : filtered.map(r => {
+                const cat = RECIPE_CATS[r.category] || RECIPE_CATS.savory;
+                const isOpen = (expandedRecipeId === r.id);
+                return `
+                    <div class="bg-slate-950/90 border ${isOpen ? 'border-emerald-500/50' : 'border-slate-800'} rounded-2xl overflow-hidden transition">
+                        <button type="button" onclick="toggleExpandRecipe('${r.id}')"
+                            class="w-full px-3 py-2.5 flex items-center justify-between gap-2 text-left hover:bg-slate-900/60">
+                            <div class="min-w-0">
+                                <div class="flex items-center gap-1.5">
+                                    <span class="text-[10px] px-2 py-0.5 rounded-full font-semibold ${cat.badge}">${cat.icon} ${cat.label}</span>
+                                    <span class="text-xs font-bold text-white truncate">${r.name}</span>
+                                </div>
+                                <div class="text-[10px] text-slate-400 mt-0.5">
+                                    วัตถุดิบ ${(r.ingredients || []).length} อย่าง • วิธีทำ ${(r.steps || []).length} ขั้นตอน
+                                </div>
+                            </div>
+                            <i class="fa-solid fa-chevron-${isOpen ? 'up text-emerald-400' : 'down text-slate-500'} text-xs shrink-0"></i>
+                        </button>
+
+                        ${isOpen ? `
+                            <div class="px-3 pb-3 pt-1 border-t border-slate-800/80 space-y-2.5 text-xs">
+                                <div>
+                                    <div class="text-[11px] font-bold text-amber-300 mb-1">🧺 วัตถุดิบ</div>
+                                    <ol class="list-decimal list-inside space-y-0.5 text-slate-200 pl-1">
+                                        ${(r.ingredients || []).map(ing => `<li>${ing}</li>`).join('')}
+                                    </ol>
+                                </div>
+                                <div>
+                                    <div class="text-[11px] font-bold text-emerald-300 mb-1">👨‍🍳 วิธีทำ</div>
+                                    <ol class="list-decimal list-inside space-y-1 text-slate-200 pl-1 leading-relaxed">
+                                        ${(r.steps || []).map(st => `<li>${st}</li>`).join('')}
+                                    </ol>
+                                </div>
+                                <div class="flex justify-end gap-1.5 pt-1 border-t border-slate-800/60">
+                                    <button type="button" onclick="toggleRecipeForm('${r.id}')"
+                                        class="text-[11px] bg-slate-800 hover:bg-slate-700 text-sky-300 px-2.5 py-1 rounded-lg font-semibold">
+                                        <i class="fa-solid fa-pen mr-1"></i>แก้ไข
+                                    </button>
+                                    <button type="button" onclick="deleteRecipeItem('${r.id}')"
+                                        class="text-[11px] bg-slate-800 hover:bg-rose-950/60 text-rose-400 px-2.5 py-1 rounded-lg font-semibold">
+                                        <i class="fa-solid fa-trash mr-1"></i>ลบ
+                                    </button>
+                                </div>
+                            </div>
+                        ` : ''}
+                    </div>
+                `;
+            }).join('')}
+        </div>
+    `;
 }
