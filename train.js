@@ -1195,10 +1195,11 @@ function parseEightDateToTs(dateKey) {
     return new Date(Number(parts[0]), Number(parts[1]) - 1, Number(parts[2])).getTime();
 }
 
+// วันไหนไม่มีข้อมูลของตัวชี้วัดนั้น -> คืนค่า null (ว่างๆ)
 function getEightDayValue(dayObj, key) {
     if (!dayObj || typeof dayObj !== 'object') return null;
     var bc = (dayObj.bodyComp && typeof dayObj.bodyComp === 'object') ? dayObj.bodyComp : {};
-    var mapPick = function (v, allowZero) {
+    var pickOrNull = function (v, allowZero) {
         if (v === null || v === undefined || v === '') return null;
         var n = parseFloat(v);
         if (isNaN(n)) return null;
@@ -1206,14 +1207,14 @@ function getEightDayValue(dayObj, key) {
         return n;
     };
 
-    if (key === 'weight')   return mapPick(dayObj.weight, false);
-    if (key === 'fat')      return mapPick(bc.fatPct, true);
-    if (key === 'visceral') return mapPick(bc.visceral, true);
-    if (key === 'water')    return mapPick(bc.waterPct, true);
-    if (key === 'armL')     return mapPick(bc.armL, true);
-    if (key === 'armR')     return mapPick(bc.armR, true);
-    if (key === 'legL')     return mapPick(bc.legL, true);
-    if (key === 'legR')     return mapPick(bc.legR, true);
+    if (key === 'weight')   return pickOrNull(dayObj.weight, false);
+    if (key === 'fat')      return pickOrNull(bc.fatPct, true);
+    if (key === 'visceral') return pickOrNull(bc.visceral, true);
+    if (key === 'water')    return pickOrNull(bc.waterPct, true);
+    if (key === 'armL')     return pickOrNull(bc.armL, true);
+    if (key === 'armR')     return pickOrNull(bc.armR, true);
+    if (key === 'legL')     return pickOrNull(bc.legL, true);
+    if (key === 'legR')     return pickOrNull(bc.legR, true);
     return null;
 }
 
@@ -1233,10 +1234,10 @@ function collectEightRangeTimeline(range) {
     var seriesMap = {};
     EIGHT_SERIES_CONFIG.forEach(function (cfg) {
         var pts = [];
-        keys.forEach(function (k) {
+        keys.forEach(function (k, kIdx) {
             var val = getEightDayValue(allMealsHistory[k], cfg.key);
             if (val !== null) {
-                pts.push({ dateKey: k, val: val });
+                pts.push({ dateKey: k, keyIdx: kIdx, val: val });
             }
         });
         seriesMap[cfg.key] = pts;
@@ -1245,13 +1246,16 @@ function collectEightRangeTimeline(range) {
     return { keys: keys, seriesMap: seriesMap };
 }
 
-function buildEightLinesSvg(seriesMap) {
+function buildEightLinesSvg(timeline) {
+    var keys = timeline.keys || [];
+    var seriesMap = timeline.seriesMap || {};
+
     var activeSeries = EIGHT_SERIES_CONFIG.filter(function (cfg) {
         return visibleEightSeries[cfg.key] && (seriesMap[cfg.key] || []).length > 0;
     });
 
-    if (!activeSeries.length) {
-        return '<div class="text-[11px] text-slate-400 py-7 text-center bg-slate-900/75 rounded-xl border border-slate-800/80">ยังไม่มีข้อมูลในช่วงเวลานี้สำหรับเส้นที่เปิดอยู่</div>';
+    if (!activeSeries.length || !keys.length) {
+        return '<div class="text-[11px] text-slate-400 py-7 text-center bg-slate-900/75 rounded-xl border border-slate-800/80">ยังไม่มีข้อมูลในช่วงเวลานี้ (วันว่างจะไม่ถูกวาดเส้น)</div>';
     }
 
     var currentInfo = selectedEightPointInfo;
@@ -1274,6 +1278,11 @@ function buildEightLinesSvg(seriesMap) {
     var padX = 20;
     var padY = 16;
 
+    var getXByKeyIdx = function (kIdx) {
+        if (keys.length <= 1) return w / 2;
+        return padX + (kIdx / (keys.length - 1)) * (w - padX * 2);
+    };
+
     var linesHtml = activeSeries.map(function (cfg) {
         var pts = seriesMap[cfg.key];
         var vals = pts.map(function (p) { return p.val; });
@@ -1286,16 +1295,39 @@ function buildEightLinesSvg(seriesMap) {
             span = 2;
         }
 
-        var coords = pts.map(function (p, idx) {
-            var x = pts.length === 1
-                ? w / 2
-                : padX + (idx / (pts.length - 1)) * (w - padX * 2);
-            var y = h - padY - ((p.val - minV) / span) * (h - padY * 2);
-            return { x: x.toFixed(1), y: y.toFixed(1), dateKey: p.dateKey, val: p.val };
+        // แยกกลุ่มจุดที่วันต่อเนื่องกัน (หากเว้นวันว่างไว้จะไม่ลากเส้นข้ามช่องว่าง)
+        var segments = [];
+        var curSeg = [];
+        pts.forEach(function (p) {
+            var coord = {
+                x: getXByKeyIdx(p.keyIdx).toFixed(1),
+                y: (h - padY - ((p.val - minV) / span) * (h - padY * 2)).toFixed(1),
+                dateKey: p.dateKey,
+                keyIdx: p.keyIdx,
+                val: p.val
+            };
+            if (curSeg.length === 0) {
+                curSeg.push(coord);
+            } else {
+                var prevCoord = curSeg[curSeg.length - 1];
+                if (p.keyIdx - prevCoord.keyIdx === 1) {
+                    curSeg.push(coord);
+                } else {
+                    segments.push(curSeg);
+                    curSeg = [coord];
+                }
+            }
         });
+        if (curSeg.length > 0) segments.push(curSeg);
 
-        var polyStr = coords.map(function (c) { return c.x + ',' + c.y; }).join(' ');
-        var circlesStr = coords.map(function (c) {
+        var polylinesStr = segments.map(function (seg) {
+            if (seg.length < 2) return '';
+            var polyStr = seg.map(function (c) { return c.x + ',' + c.y; }).join(' ');
+            return '<polyline fill="none" stroke="' + cfg.color + '" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" points="' + polyStr + '" />';
+        }).join('');
+
+        var allCoords = segments.reduce(function (acc, seg) { return acc.concat(seg); }, []);
+        var circlesStr = allCoords.map(function (c) {
             var isSelected = (currentInfo.key === cfg.key && currentInfo.dateKey === c.dateKey && currentInfo.val === c.val);
             var r = isSelected ? '5.2' : '3.2';
             var strokeW = isSelected ? '2.2' : '1.2';
@@ -1308,7 +1340,7 @@ function buildEightLinesSvg(seriesMap) {
             ].join('');
         }).join('');
 
-        return '<polyline fill="none" stroke="' + cfg.color + '" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" points="' + polyStr + '" />' + circlesStr;
+        return polylinesStr + circlesStr;
     }).join('');
 
     var unitSuffix = currentInfo.unit ? ' ' + currentInfo.unit : '';
@@ -1329,7 +1361,11 @@ function buildEightLinesSvg(seriesMap) {
         '<line x1="' + padX + '" y1="' + (h - padY) + '" x2="' + (w - padX) + '" y2="' + (h - padY) + '" stroke="#334155" stroke-width="1" stroke-dasharray="3 3" />',
         linesHtml,
         '</svg>',
-        '<div class="text-[9px] text-slate-400 text-center">กด/แตะที่จุดวงกลมบนกราฟเพื่อดูวันที่และค่าจริงของจุดนั้นด้านบน</div>',
+        '<div class="flex items-center justify-between text-[9px] text-slate-400 px-0.5">',
+        '<span>เริ่ม: ' + keys[0] + '</span>',
+        '<span>กดจุดเพื่อดูค่าจริง</span>',
+        '<span>ล่าสุด: ' + keys[keys.length - 1] + '</span>',
+        '</div>',
         '</div>'
     ].join('');
 }
@@ -1349,8 +1385,9 @@ function renderBodyCompositionChart() {
     var summaryRowsHtml = EIGHT_SERIES_CONFIG.map(function (cfg) {
         var pts = timeline.seriesMap[cfg.key] || [];
         var isOn = !!visibleEightSeries[cfg.key];
-        var deltaText = '-';
-        var deltaCls = 'text-slate-500';
+        // ถ้าไม่มีข้อมูลให้เป็น 0 ไปก่อน
+        var deltaText = '0' + (cfg.unit ? ' ' + cfg.unit : '');
+        var deltaCls = 'text-slate-400';
 
         if (pts.length >= 2) {
             var diff = Math.round((pts[pts.length - 1].val - pts[0].val) * 100) / 100;
@@ -1390,7 +1427,7 @@ function renderBodyCompositionChart() {
         '</div>',
         '</div>',
         '</div>',
-        buildEightLinesSvg(timeline.seriesMap),
+        buildEightLinesSvg(timeline),
         '<div class="grid grid-cols-2 gap-1.5">',
         summaryRowsHtml,
         '</div>',
