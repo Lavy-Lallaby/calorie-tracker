@@ -1136,16 +1136,17 @@ function renderWeightAndBodyComp() {
 }
 
 var bodyChartRange = (typeof bodyChartRange !== 'undefined') ? bodyChartRange : '7d'; // '7d' | '1m' | '6m' | '1y'
+var selectedEightPointInfo = (typeof selectedEightPointInfo !== 'undefined') ? selectedEightPointInfo : null;
 
 var EIGHT_SERIES_CONFIG = [
-    { key: 'weight',  label: 'น้ำหนัก',  unit: 'kg', color: '#c084fc' },
-    { key: 'fat',     label: 'ไขมัน',    unit: '%',  color: '#fbbf24' },
-    { key: 'visceral',label: 'ช่องท้อง', unit: '',   color: '#fb7185' },
-    { key: 'water',   label: 'น้ำในตัว', unit: '%',  color: '#38bdf8' },
-    { key: 'armL',    label: 'แขนซ้าย',  unit: '%',  color: '#34d399' },
-    { key: 'armR',    label: 'แขนขวา',  unit: '%',  color: '#2dd4bf' },
-    { key: 'legL',    label: 'ขาซ้าย',   unit: '%',  color: '#f97316' },
-    { key: 'legR',    label: 'ขาขวา',   unit: '%',  color: '#a3e635' }
+    { key: 'weight',   label: 'น้ำหนัก',  unit: 'kg', color: '#c084fc' },
+    { key: 'fat',      label: 'ไขมัน',    unit: '%',  color: '#fbbf24' },
+    { key: 'visceral', label: 'ช่องท้อง', unit: '',   color: '#fb7185' },
+    { key: 'water',    label: 'น้ำในตัว', unit: '%',  color: '#38bdf8' },
+    { key: 'armL',     label: 'แขนซ้าย',  unit: '%',  color: '#34d399' },
+    { key: 'armR',     label: 'แขนขวา',  unit: '%',  color: '#2dd4bf' },
+    { key: 'legL',     label: 'ขาซ้าย',   unit: '%',  color: '#f97316' },
+    { key: 'legR',     label: 'ขาขวา',   unit: '%',  color: '#a3e635' }
 ];
 
 var visibleEightSeries = (typeof visibleEightSeries !== 'undefined')
@@ -1156,11 +1157,15 @@ function setBodyChartRange(range) {
     if (['7d', '1m', '6m', '1y'].indexOf(range) !== -1) {
         bodyChartRange = range;
     }
+    selectedEightPointInfo = null;
     renderBodyCompositionChart();
 }
 
 function toggleEightLineSeries(key) {
     visibleEightSeries[key] = !visibleEightSeries[key];
+    if (selectedEightPointInfo && selectedEightPointInfo.key === key && !visibleEightSeries[key]) {
+        selectedEightPointInfo = null;
+    }
     renderBodyCompositionChart();
 }
 
@@ -1168,6 +1173,18 @@ function setAllEightLineSeries(state) {
     EIGHT_SERIES_CONFIG.forEach(function (s) {
         visibleEightSeries[s.key] = Boolean(state);
     });
+    renderBodyCompositionChart();
+}
+
+function selectEightChartPoint(key, label, color, unit, dateKey, val) {
+    selectedEightPointInfo = {
+        key: key,
+        label: label,
+        color: color,
+        unit: unit,
+        dateKey: dateKey,
+        val: val
+    };
     renderBodyCompositionChart();
 }
 
@@ -1237,12 +1254,26 @@ function buildEightLinesSvg(seriesMap) {
         return '<div class="text-[11px] text-slate-400 py-7 text-center bg-slate-900/75 rounded-xl border border-slate-800/80">ยังไม่มีข้อมูลในช่วงเวลานี้สำหรับเส้นที่เปิดอยู่</div>';
     }
 
+    var currentInfo = selectedEightPointInfo;
+    if (!currentInfo || !visibleEightSeries[currentInfo.key] || !(seriesMap[currentInfo.key] || []).some(function (p) { return p.dateKey === currentInfo.dateKey && p.val === currentInfo.val; })) {
+        var firstCfg = activeSeries[0];
+        var firstPts = seriesMap[firstCfg.key];
+        var lastPt = firstPts[firstPts.length - 1];
+        currentInfo = {
+            key: firstCfg.key,
+            label: firstCfg.label,
+            color: firstCfg.color,
+            unit: firstCfg.unit,
+            dateKey: lastPt.dateKey,
+            val: lastPt.val
+        };
+    }
+
     var w = 340;
-    var h = 148;
-    var padX = 18;
+    var h = 152;
+    var padX = 20;
     var padY = 16;
 
-    // ปรับสเกลแยกตามหน่วยเพื่อให้ดูสัดส่วนการเพิ่ม/ลดแต่ละเส้นชัด ไม่ถูกค่า kg ดึงจนเส้น % แบนราบ
     var linesHtml = activeSeries.map(function (cfg) {
         var pts = seriesMap[cfg.key];
         var vals = pts.map(function (p) { return p.val; });
@@ -1265,21 +1296,40 @@ function buildEightLinesSvg(seriesMap) {
 
         var polyStr = coords.map(function (c) { return c.x + ',' + c.y; }).join(' ');
         var circlesStr = coords.map(function (c) {
-            return '<circle cx="' + c.x + '" cy="' + c.y + '" r="2.8" fill="' + cfg.color + '" stroke="#0f172a" stroke-width="1.2"><title>' + cfg.label + ' (' + c.dateKey + '): ' + c.val + (cfg.unit ? ' ' + cfg.unit : '') + '</title></circle>';
+            var isSelected = (currentInfo.key === cfg.key && currentInfo.dateKey === c.dateKey && currentInfo.val === c.val);
+            var r = isSelected ? '5.2' : '3.2';
+            var strokeW = isSelected ? '2.2' : '1.2';
+            var safeLabel = cfg.label.replace(/'/g, "\\'");
+            return [
+                '<circle cx="' + c.x + '" cy="' + c.y + '" r="' + r + '" fill="' + cfg.color + '" stroke="#ffffff" stroke-width="' + strokeW + '" class="cursor-pointer" ',
+                'onclick="selectEightChartPoint(\'' + cfg.key + '\', \'' + safeLabel + '\', \'' + cfg.color + '\', \'' + cfg.unit + '\', \'' + c.dateKey + '\', ' + c.val + ')">',
+                '<title>' + cfg.label + ' (' + c.dateKey + '): ' + c.val + (cfg.unit ? ' ' + cfg.unit : '') + '</title>',
+                '</circle>'
+            ].join('');
         }).join('');
 
         return '<polyline fill="none" stroke="' + cfg.color + '" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" points="' + polyStr + '" />' + circlesStr;
     }).join('');
 
+    var unitSuffix = currentInfo.unit ? ' ' + currentInfo.unit : '';
+
     return [
-        '<div class="bg-slate-900/90 rounded-xl border border-slate-800/90 p-2">',
+        '<div class="bg-slate-900/90 rounded-xl border border-slate-800/90 p-2.5 space-y-2">',
+        '<div class="flex items-center justify-between gap-2 bg-slate-950/90 border border-slate-800 rounded-lg px-2.5 py-1.5 text-[11px]">',
+        '<span class="flex items-center gap-1.5 min-w-0">',
+        '<span class="w-2.5 h-2.5 rounded-full shrink-0" style="background:' + currentInfo.color + '"></span>',
+        '<b class="text-white truncate">' + currentInfo.label + '</b>',
+        '<span class="text-slate-400 text-[10px] shrink-0">(' + currentInfo.dateKey + ')</span>',
+        '</span>',
+        '<span class="font-extrabold text-amber-300 shrink-0">' + currentInfo.val + unitSuffix + '</span>',
+        '</div>',
         '<svg viewBox="0 0 ' + w + ' ' + h + '" class="w-full h-36 overflow-visible">',
         '<line x1="' + padX + '" y1="' + padY + '" x2="' + (w - padX) + '" y2="' + padY + '" stroke="#334155" stroke-width="1" stroke-dasharray="3 3" />',
         '<line x1="' + padX + '" y1="' + (h / 2) + '" x2="' + (w - padX) + '" y2="' + (h / 2) + '" stroke="#1e293b" stroke-width="1" />',
         '<line x1="' + padX + '" y1="' + (h - padY) + '" x2="' + (w - padX) + '" y2="' + (h - padY) + '" stroke="#334155" stroke-width="1" stroke-dasharray="3 3" />',
         linesHtml,
         '</svg>',
-        '<div class="text-[9px] text-slate-400 text-center mt-1">แตะ/ชี้ที่จุดบนเส้นเพื่อดูวันที่และค่าจริง • แต่ละเส้นปรับสเกลตามช่วงเพิ่ม/ลดของตัวเอง</div>',
+        '<div class="text-[9px] text-slate-400 text-center">กด/แตะที่จุดวงกลมบนกราฟเพื่อดูวันที่และค่าจริงของจุดนั้นด้านบน</div>',
         '</div>'
     ].join('');
 }
