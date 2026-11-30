@@ -1136,16 +1136,21 @@ function renderWeightAndBodyComp() {
 }
 
 var bodyChartRange = (typeof bodyChartRange !== 'undefined') ? bodyChartRange : '7d'; // '7d' | '1m' | '6m' | '1y'
-var bodyChartMetric = (typeof bodyChartMetric !== 'undefined') ? bodyChartMetric : 'weight';
 
-var BODY_METRICS_CONFIG = [
-    { key: 'weight', label: 'น้ำหนัก', unit: 'kg' },
-    { key: 'fat', label: 'ไขมัน', unit: '%' },
-    { key: 'visceral', label: 'ช่องท้อง', unit: '' },
-    { key: 'water', label: 'น้ำในตัว', unit: '%' },
-    { key: 'leftSide', label: 'แขน-ขาซ้าย', unit: '%' },
-    { key: 'rightSide', label: 'แขน-ขาขวา', unit: '%' }
+var EIGHT_SERIES_CONFIG = [
+    { key: 'weight',  label: 'น้ำหนัก',  unit: 'kg', color: '#c084fc' },
+    { key: 'fat',     label: 'ไขมัน',    unit: '%',  color: '#fbbf24' },
+    { key: 'visceral',label: 'ช่องท้อง', unit: '',   color: '#fb7185' },
+    { key: 'water',   label: 'น้ำในตัว', unit: '%',  color: '#38bdf8' },
+    { key: 'armL',    label: 'แขนซ้าย',  unit: '%',  color: '#34d399' },
+    { key: 'armR',    label: 'แขนขวา',  unit: '%',  color: '#2dd4bf' },
+    { key: 'legL',    label: 'ขาซ้าย',   unit: '%',  color: '#f97316' },
+    { key: 'legR',    label: 'ขาขวา',   unit: '%',  color: '#a3e635' }
 ];
+
+var visibleEightSeries = (typeof visibleEightSeries !== 'undefined')
+    ? visibleEightSeries
+    : { weight: true, fat: true, visceral: true, water: true, armL: true, armR: true, legL: true, legR: true };
 
 function setBodyChartRange(range) {
     if (['7d', '1m', '6m', '1y'].indexOf(range) !== -1) {
@@ -1154,128 +1159,127 @@ function setBodyChartRange(range) {
     renderBodyCompositionChart();
 }
 
-function setBodyChartMetric(metricKey) {
-    var found = BODY_METRICS_CONFIG.some(function (m) { return m.key === metricKey; });
-    bodyChartMetric = found ? metricKey : 'weight';
+function toggleEightLineSeries(key) {
+    visibleEightSeries[key] = !visibleEightSeries[key];
     renderBodyCompositionChart();
 }
 
-function avgValidNumbers(arr) {
-    var nums = arr.filter(function (v) { return v !== null && v !== undefined && v !== '' && !isNaN(Number(v)); }).map(Number);
-    if (!nums.length) return null;
-    var sum = nums.reduce(function (acc, n) { return acc + n; }, 0);
-    return Math.round((sum / nums.length) * 100) / 100;
+function setAllEightLineSeries(state) {
+    EIGHT_SERIES_CONFIG.forEach(function (s) {
+        visibleEightSeries[s.key] = Boolean(state);
+    });
+    renderBodyCompositionChart();
 }
 
-function getDayMetricValue(dayObj, metricKey) {
-    if (!dayObj || typeof dayObj !== 'object') return null;
-    var bc = (dayObj.bodyComp && typeof dayObj.bodyComp === 'object') ? dayObj.bodyComp : {};
-
-    if (metricKey === 'weight') {
-        var w = parseFloat(dayObj.weight);
-        return (!isNaN(w) && w > 0) ? w : null;
-    }
-    if (metricKey === 'fat') {
-        var f = parseFloat(bc.fatPct);
-        return !isNaN(f) ? f : null;
-    }
-    if (metricKey === 'visceral') {
-        var v = parseFloat(bc.visceral);
-        return !isNaN(v) ? v : null;
-    }
-    if (metricKey === 'water') {
-        var wt = parseFloat(bc.waterPct);
-        return !isNaN(wt) ? wt : null;
-    }
-    if (metricKey === 'leftSide') {
-        return avgValidNumbers([bc.armL, bc.legL]);
-    }
-    if (metricKey === 'rightSide') {
-        return avgValidNumbers([bc.armR, bc.legR]);
-    }
-    return null;
-}
-
-function parseDateKeyToTimestamp(dateKey) {
+function parseEightDateToTs(dateKey) {
     if (!dateKey || typeof dateKey !== 'string') return NaN;
     var parts = dateKey.split('-');
     if (parts.length !== 3) return NaN;
     return new Date(Number(parts[0]), Number(parts[1]) - 1, Number(parts[2])).getTime();
 }
 
-function getSeriesPointsForRange(metricKey, range) {
-    var anchorTs = parseDateKeyToTimestamp(currentDateKey);
+function getEightDayValue(dayObj, key) {
+    if (!dayObj || typeof dayObj !== 'object') return null;
+    var bc = (dayObj.bodyComp && typeof dayObj.bodyComp === 'object') ? dayObj.bodyComp : {};
+    var mapPick = function (v, allowZero) {
+        if (v === null || v === undefined || v === '') return null;
+        var n = parseFloat(v);
+        if (isNaN(n)) return null;
+        if (!allowZero && n <= 0) return null;
+        return n;
+    };
+
+    if (key === 'weight')   return mapPick(dayObj.weight, false);
+    if (key === 'fat')      return mapPick(bc.fatPct, true);
+    if (key === 'visceral') return mapPick(bc.visceral, true);
+    if (key === 'water')    return mapPick(bc.waterPct, true);
+    if (key === 'armL')     return mapPick(bc.armL, true);
+    if (key === 'armR')     return mapPick(bc.armR, true);
+    if (key === 'legL')     return mapPick(bc.legL, true);
+    if (key === 'legR')     return mapPick(bc.legR, true);
+    return null;
+}
+
+function collectEightRangeTimeline(range) {
+    var anchorTs = parseEightDateToTs(currentDateKey);
     if (isNaN(anchorTs)) anchorTs = Date.now();
 
     var daysMap = { '7d': 7, '1m': 30, '6m': 180, '1y': 365 };
     var days = daysMap[range] || 7;
     var startTs = anchorTs - ((days - 1) * 24 * 60 * 60 * 1000);
 
-    var keys = Object.keys(allMealsHistory || {}).sort();
-    var points = [];
-
-    keys.forEach(function (k) {
-        var ts = parseDateKeyToTimestamp(k);
-        if (isNaN(ts) || ts < startTs || ts > anchorTs) return;
-        var val = getDayMetricValue(allMealsHistory[k], metricKey);
-        if (val !== null) {
-            points.push({
-                dateKey: k,
-                label: k.slice(5), // MM-DD
-                val: val
-            });
-        }
+    var keys = Object.keys(allMealsHistory || {}).sort().filter(function (k) {
+        var ts = parseEightDateToTs(k);
+        return !isNaN(ts) && ts >= startTs && ts <= anchorTs;
     });
 
-    return points;
+    var seriesMap = {};
+    EIGHT_SERIES_CONFIG.forEach(function (cfg) {
+        var pts = [];
+        keys.forEach(function (k) {
+            var val = getEightDayValue(allMealsHistory[k], cfg.key);
+            if (val !== null) {
+                pts.push({ dateKey: k, val: val });
+            }
+        });
+        seriesMap[cfg.key] = pts;
+    });
+
+    return { keys: keys, seriesMap: seriesMap };
 }
 
-function buildMultiPeriodSvg(points, unit) {
-    if (!points.length) {
-        return '<div class="text-[11px] text-slate-400 py-6 text-center bg-slate-900/70 rounded-xl border border-slate-800/80">ยังไม่มีข้อมูลตัวชี้วัดนี้ในช่วงเวลาที่เลือก</div>';
-    }
-
-    var w = 320;
-    var h = 112;
-    var padX = 20;
-    var padY = 16;
-
-    var vals = points.map(function (p) { return p.val; });
-    var minV = Math.min.apply(null, vals);
-    var maxV = Math.max.apply(null, vals);
-    var span = maxV - minV;
-    if (span === 0) {
-        minV = minV - 1;
-        maxV = maxV + 1;
-        span = 2;
-    }
-
-    var coords = points.map(function (p, idx) {
-        var x = points.length === 1
-            ? w / 2
-            : padX + (idx / (points.length - 1)) * (w - padX * 2);
-        var y = h - padY - ((p.val - minV) / span) * (h - padY * 2);
-        return { x: x.toFixed(1), y: y.toFixed(1), val: p.val, dateKey: p.dateKey };
+function buildEightLinesSvg(seriesMap) {
+    var activeSeries = EIGHT_SERIES_CONFIG.filter(function (cfg) {
+        return visibleEightSeries[cfg.key] && (seriesMap[cfg.key] || []).length > 0;
     });
 
-    var poly = coords.map(function (c) { return c.x + ',' + c.y; }).join(' ');
-    var dots = coords.map(function (c) {
-        return '<circle cx="' + c.x + '" cy="' + c.y + '" r="3.2" fill="#34d399" stroke="#0f172a" stroke-width="1.5"><title>' + c.dateKey + ': ' + c.val + (unit ? ' ' + unit : '') + '</title></circle>';
+    if (!activeSeries.length) {
+        return '<div class="text-[11px] text-slate-400 py-7 text-center bg-slate-900/75 rounded-xl border border-slate-800/80">ยังไม่มีข้อมูลในช่วงเวลานี้สำหรับเส้นที่เปิดอยู่</div>';
+    }
+
+    var w = 340;
+    var h = 148;
+    var padX = 18;
+    var padY = 16;
+
+    // ปรับสเกลแยกตามหน่วยเพื่อให้ดูสัดส่วนการเพิ่ม/ลดแต่ละเส้นชัด ไม่ถูกค่า kg ดึงจนเส้น % แบนราบ
+    var linesHtml = activeSeries.map(function (cfg) {
+        var pts = seriesMap[cfg.key];
+        var vals = pts.map(function (p) { return p.val; });
+        var minV = Math.min.apply(null, vals);
+        var maxV = Math.max.apply(null, vals);
+        var span = maxV - minV;
+        if (span === 0) {
+            minV = minV - 1;
+            maxV = maxV + 1;
+            span = 2;
+        }
+
+        var coords = pts.map(function (p, idx) {
+            var x = pts.length === 1
+                ? w / 2
+                : padX + (idx / (pts.length - 1)) * (w - padX * 2);
+            var y = h - padY - ((p.val - minV) / span) * (h - padY * 2);
+            return { x: x.toFixed(1), y: y.toFixed(1), dateKey: p.dateKey, val: p.val };
+        });
+
+        var polyStr = coords.map(function (c) { return c.x + ',' + c.y; }).join(' ');
+        var circlesStr = coords.map(function (c) {
+            return '<circle cx="' + c.x + '" cy="' + c.y + '" r="2.8" fill="' + cfg.color + '" stroke="#0f172a" stroke-width="1.2"><title>' + cfg.label + ' (' + c.dateKey + '): ' + c.val + (cfg.unit ? ' ' + cfg.unit : '') + '</title></circle>';
+        }).join('');
+
+        return '<polyline fill="none" stroke="' + cfg.color + '" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" points="' + polyStr + '" />' + circlesStr;
     }).join('');
 
     return [
-        '<div class="bg-slate-900/85 rounded-xl border border-slate-800/90 p-2">',
-        '<svg viewBox="0 0 ' + w + ' ' + h + '" class="w-full h-28 overflow-visible">',
+        '<div class="bg-slate-900/90 rounded-xl border border-slate-800/90 p-2">',
+        '<svg viewBox="0 0 ' + w + ' ' + h + '" class="w-full h-36 overflow-visible">',
         '<line x1="' + padX + '" y1="' + padY + '" x2="' + (w - padX) + '" y2="' + padY + '" stroke="#334155" stroke-width="1" stroke-dasharray="3 3" />',
+        '<line x1="' + padX + '" y1="' + (h / 2) + '" x2="' + (w - padX) + '" y2="' + (h / 2) + '" stroke="#1e293b" stroke-width="1" />',
         '<line x1="' + padX + '" y1="' + (h - padY) + '" x2="' + (w - padX) + '" y2="' + (h - padY) + '" stroke="#334155" stroke-width="1" stroke-dasharray="3 3" />',
-        '<polyline fill="none" stroke="#10b981" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" points="' + poly + '" />',
-        dots,
+        linesHtml,
         '</svg>',
-        '<div class="flex items-center justify-between text-[10px] text-slate-400 mt-1 px-1">',
-        '<span>จาก: ' + points[0].dateKey + ' (' + points[0].val + (unit ? ' ' + unit : '') + ')</span>',
-        '<span>' + points.length + ' จุด</span>',
-        '<span>ถึง: ' + points[points.length - 1].dateKey + ' (' + points[points.length - 1].val + (unit ? ' ' + unit : '') + ')</span>',
-        '</div>',
+        '<div class="text-[9px] text-slate-400 text-center mt-1">แตะ/ชี้ที่จุดบนเส้นเพื่อดูวันที่และค่าจริง • แต่ละเส้นปรับสเกลตามช่วงเพิ่ม/ลดของตัวเอง</div>',
         '</div>'
     ].join('');
 }
@@ -1284,22 +1288,7 @@ function renderBodyCompositionChart() {
     var box = document.getElementById('body-composition-chart-box');
     if (!box) return;
 
-    var metricObj = BODY_METRICS_CONFIG.find(function (m) { return m.key === bodyChartMetric; }) || BODY_METRICS_CONFIG[0];
-    var points = getSeriesPointsForRange(metricObj.key, bodyChartRange);
-
-    var diffHtml = '<span class="text-slate-400">เพิ่ม/ลด: -</span>';
-    if (points.length >= 2) {
-        var diff = Math.round((points[points.length - 1].val - points[0].val) * 100) / 100;
-        var sign = diff > 0 ? '+' : '';
-        var isLowerBetter = (metricObj.key === 'weight' || metricObj.key === 'fat' || metricObj.key === 'visceral');
-        var diffCls = diff === 0
-            ? 'text-slate-300'
-            : ((isLowerBetter ? diff < 0 : diff > 0) ? 'text-emerald-400 font-bold' : 'text-rose-400 font-bold');
-        diffHtml = '<span class="' + diffCls + '">เพิ่ม/ลด: ' + sign + diff + (metricObj.unit ? ' ' + metricObj.unit : '') + '</span>';
-    } else if (points.length === 1) {
-        diffHtml = '<span class="text-slate-300">ล่าสุด: ' + points[0].val + (metricObj.unit ? ' ' + metricObj.unit : '') + '</span>';
-    }
-
+    var timeline = collectEightRangeTimeline(bodyChartRange);
     var ranges = [
         { id: '7d', label: '7 วัน' },
         { id: '1m', label: '1 เดือน' },
@@ -1307,10 +1296,42 @@ function renderBodyCompositionChart() {
         { id: '1y', label: '1 ปี' }
     ];
 
+    var summaryRowsHtml = EIGHT_SERIES_CONFIG.map(function (cfg) {
+        var pts = timeline.seriesMap[cfg.key] || [];
+        var isOn = !!visibleEightSeries[cfg.key];
+        var deltaText = '-';
+        var deltaCls = 'text-slate-500';
+
+        if (pts.length >= 2) {
+            var diff = Math.round((pts[pts.length - 1].val - pts[0].val) * 100) / 100;
+            var sign = diff > 0 ? '+' : '';
+            deltaText = sign + diff + (cfg.unit ? ' ' + cfg.unit : '');
+            var lowerBetter = (cfg.key === 'weight' || cfg.key === 'fat' || cfg.key === 'visceral');
+            deltaCls = diff === 0
+                ? 'text-slate-400'
+                : ((lowerBetter ? diff < 0 : diff > 0) ? 'text-emerald-400 font-bold' : 'text-rose-400 font-bold');
+        } else if (pts.length === 1) {
+            deltaText = pts[0].val + (cfg.unit ? ' ' + cfg.unit : '');
+            deltaCls = 'text-slate-300';
+        }
+
+        return [
+            '<button type="button" onclick="toggleEightLineSeries(\'' + cfg.key + '\')" class="flex items-center justify-between gap-1 px-2 py-1.5 rounded-xl border text-left transition ' + (isOn ? 'bg-slate-900 border-slate-700' : 'bg-slate-950/50 border-slate-800/60 opacity-45') + '">',
+            '<span class="flex items-center gap-1.5 min-w-0">',
+            '<span class="w-2.5 h-2.5 rounded-full shrink-0" style="background:' + cfg.color + '"></span>',
+            '<span class="text-[10px] font-semibold text-slate-200 truncate">' + cfg.label + '</span>',
+            '</span>',
+            '<span class="text-[10px] shrink-0 ' + deltaCls + '">' + deltaText + '</span>',
+            '</button>'
+        ].join('');
+    }).join('');
+
     box.innerHTML = [
         '<div class="bg-slate-950/80 p-3 rounded-2xl border border-slate-800 space-y-2.5">',
         '<div class="flex items-center justify-between gap-2 flex-wrap">',
-        '<span class="text-xs font-bold text-white"><i class="fa-solid fa-chart-line text-emerald-400 mr-1.5"></i>กราฟย้อนหลังสัดส่วน & น้ำหนัก</span>',
+        '<span class="text-xs font-bold text-white"><i class="fa-solid fa-chart-line text-emerald-400 mr-1.5"></i>กราฟรวม 8 เส้น (สัดส่วน & น้ำหนัก)</span>',
+        '<div class="flex items-center gap-1.5">',
+        '<button type="button" onclick="setAllEightLineSeries(true)" class="text-[9px] px-1.5 py-0.5 rounded bg-slate-800 text-slate-300 border border-slate-700">เปิดหมด</button>',
         '<div class="flex bg-slate-900 p-0.5 rounded-lg border border-slate-800 text-[10px]">',
         ranges.map(function (r) {
             var act = bodyChartRange === r.id;
@@ -1318,17 +1339,11 @@ function renderBodyCompositionChart() {
         }).join(''),
         '</div>',
         '</div>',
-        '<div class="grid grid-cols-3 gap-1 text-[10px]">',
-        BODY_METRICS_CONFIG.map(function (m) {
-            var active = bodyChartMetric === m.key;
-            return '<button type="button" onclick="setBodyChartMetric(\'' + m.key + '\')" class="py-1 px-1.5 rounded-lg font-semibold border truncate transition ' + (active ? 'bg-purple-600 text-white border-purple-400' : 'bg-slate-900 text-slate-300 border-slate-800') + '">' + m.label + '</button>';
-        }).join(''),
         '</div>',
-        '<div class="flex items-center justify-between text-[11px] px-0.5">',
-        '<span class="text-slate-300">รายการ: <b class="text-purple-300">' + metricObj.label + '</b></span>',
-        diffHtml,
+        buildEightLinesSvg(timeline.seriesMap),
+        '<div class="grid grid-cols-2 gap-1.5">',
+        summaryRowsHtml,
         '</div>',
-        buildMultiPeriodSvg(points, metricObj.unit),
         '</div>'
     ].join('');
 }
