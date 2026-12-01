@@ -368,29 +368,188 @@ function recalcGoalsByCurrentWeight(triggerSave = false) {
     if (triggerSave) saveDataAndSync();
 }
 
+function getSafeBaseGrams(item, fallback = 100) {
+    const g = parseFloat(item?.baseGrams ?? item?.servingGrams);
+    return (!isNaN(g) && g > 0) ? g : fallback;
+}
+
 function quickAddCatalogItemToActiveMeal(catalogIdx) {
     const item = foodCatalog[catalogIdx];
     if (!item) return;
 
     const targetMeal = (typeof activeMealTab === 'string' && mealTypes.includes(activeMealTab)) ? activeMealTab : "มื้อเช้า";
     const dayData = getDayData(currentDateKey);
+    const qty = Math.max(0.01, Number(item.qty) || 1);
+    const baseGrams = getSafeBaseGrams(item, 100);
+
     dayData.meals[targetMeal].push({
         name: item.name,
-        qty: 1,
+        qty,
+        baseGrams,
         photo: item.photo || null,
-        calories: fmtPrecise(item.calories, 1),
-        protein: fmtPrecise(item.protein, 2),
-        carbs: fmtPrecise(item.carbs, 2),
-        sugar: fmtPrecise(item.sugar, 2),
-        fiber: fmtPrecise(item.fiber, 2),
-        fat: fmtPrecise(item.fat, 2),
-        satFat: fmtPrecise(item.satFat, 2),
-        transFat: fmtPrecise(item.transFat, 2),
-        sodium: fmtPrecise(item.sodium, 1),
-        potassium: fmtPrecise(item.potassium, 1),
-        cholesterol: fmtPrecise(item.cholesterol, 1)
+        calories: fmtPrecise((Number(item.calories) || 0) * qty, 1),
+        protein: fmtPrecise((Number(item.protein) || 0) * qty, 2),
+        carbs: fmtPrecise((Number(item.carbs) || 0) * qty, 2),
+        sugar: fmtPrecise((Number(item.sugar) || 0) * qty, 2),
+        fiber: fmtPrecise((Number(item.fiber) || 0) * qty, 2),
+        fat: fmtPrecise((Number(item.fat) || 0) * qty, 2),
+        satFat: fmtPrecise((Number(item.satFat) || 0) * qty, 2),
+        transFat: fmtPrecise((Number(item.transFat) || 0) * qty, 2),
+        sodium: fmtPrecise((Number(item.sodium) || 0) * qty, 1),
+        potassium: fmtPrecise((Number(item.potassium) || 0) * qty, 1),
+        cholesterol: fmtPrecise((Number(item.cholesterol) || 0) * qty, 1)
     });
     saveDataAndSync();
+}
+
+function calcGramMultiplier() {
+    const baseG = parseFloat(document.getElementById('food-base-grams')?.value);
+    const actualG = parseFloat(document.getElementById('food-actual-grams')?.value);
+    if (!baseG || baseG <= 0 || !actualG || actualG <= 0) return;
+
+    const mult = fmtPrecise(actualG / baseG, 3);
+    document.getElementById('food-qty').value = mult;
+    applyQuantityMultiplier();
+}
+
+function openFoodModal(mealType, itemIndex = null) {
+    document.getElementById('edit-meal-type').value = mealType;
+    document.getElementById('edit-item-index').value = itemIndex !== null ? itemIndex : '';
+    document.getElementById('modal-title').innerText = itemIndex !== null ? `แก้ไขรายการ (${mealType})` : `เพิ่มรายการ (${mealType})`;
+
+    if (itemIndex !== null) {
+        const item = allMealsHistory[currentDateKey].meals[mealType][itemIndex];
+        const qtyVal = extractMultiplier(item.qty);
+        const baseG = getSafeBaseGrams(item, 100);
+
+        document.getElementById('food-name').value = item.name || '';
+        document.getElementById('food-qty').value = qtyVal;
+        document.getElementById('food-base-grams').value = baseG;
+        document.getElementById('food-actual-grams').value = fmtPrecise(baseG * qtyVal, 1);
+
+        document.getElementById('food-calories').value = item.calories ?? '';
+        document.getElementById('food-protein').value = item.protein ?? '';
+        document.getElementById('food-carbs').value = item.carbs ?? '';
+        document.getElementById('food-sugar').value = item.sugar ?? '';
+        document.getElementById('food-fiber').value = item.fiber ?? '';
+        document.getElementById('food-fat').value = item.fat ?? '';
+        document.getElementById('food-satfat').value = item.satFat ?? '';
+        document.getElementById('food-transfat').value = item.transFat ?? '';
+        document.getElementById('food-sodium').value = item.sodium ?? '';
+        document.getElementById('food-potassium').value = item.potassium ?? '';
+        document.getElementById('food-cholesterol').value = item.cholesterol ?? '';
+        setBaseNutritionFromCurrentInputs();
+        loadFoodPhotoPreview(item.photo || null);
+    } else {
+        document.getElementById('food-form').reset();
+        document.getElementById('food-qty').value = 1;
+        document.getElementById('food-base-grams').value = 100;
+        document.getElementById('food-actual-grams').value = '';
+        baseNutrition = null;
+        removeFoodPhoto();
+    }
+    document.getElementById('food-modal').classList.remove('hidden');
+}
+
+async function handleFoodSubmit(e) {
+    e.preventDefault();
+    const mealType = document.getElementById('edit-meal-type').value;
+    const itemIndex = document.getElementById('edit-item-index').value;
+    const rawName = (document.getElementById('food-name').value || '').trim();
+    if (!rawName) return;
+
+    const qtyNum = Math.max(0.01, extractMultiplier(document.getElementById('food-qty').value));
+    const baseGrams = Math.max(1, parseFloat(document.getElementById('food-base-grams')?.value) || 100);
+    const nonNeg = (id) => Math.max(0, Number(document.getElementById(id)?.value) || 0);
+
+    let finalPhotoPath = currentFoodPhotoPath;
+    if (pendingFoodPhotoBase64) {
+        setSyncStatus('syncing', 'กำลังอัปโหลดรูปอาหาร...');
+        const uploadedPath = await uploadImageToGitHubFolder('images', 'food', pendingFoodPhotoBase64);
+        if (uploadedPath) finalPhotoPath = uploadedPath;
+    }
+
+    const newItem = {
+        name: rawName,
+        qty: qtyNum,
+        baseGrams,
+        photo: finalPhotoPath || null,
+        calories: fmtPrecise(nonNeg('food-calories'), 1),
+        protein: fmtPrecise(nonNeg('food-protein'), 2),
+        carbs: fmtPrecise(nonNeg('food-carbs'), 2),
+        sugar: fmtPrecise(nonNeg('food-sugar'), 2),
+        fiber: fmtPrecise(nonNeg('food-fiber'), 2),
+        fat: fmtPrecise(nonNeg('food-fat'), 2),
+        satFat: fmtPrecise(nonNeg('food-satfat'), 2),
+        transFat: fmtPrecise(nonNeg('food-transfat'), 2),
+        sodium: fmtPrecise(nonNeg('food-sodium'), 1),
+        potassium: fmtPrecise(nonNeg('food-potassium'), 1),
+        cholesterol: fmtPrecise(nonNeg('food-cholesterol'), 1)
+    };
+
+    const dayData = getDayData(currentDateKey);
+    if (itemIndex !== '') dayData.meals[mealType][Number(itemIndex)] = newItem;
+    else dayData.meals[mealType].push(newItem);
+
+    const unitItem = {
+        name: newItem.name,
+        baseGrams,
+        photo: finalPhotoPath || null,
+        calories: fmtPrecise(newItem.calories / qtyNum, 2),
+        protein: fmtPrecise(newItem.protein / qtyNum, 2),
+        carbs: fmtPrecise(newItem.carbs / qtyNum, 2),
+        sugar: fmtPrecise(newItem.sugar / qtyNum, 2),
+        fiber: fmtPrecise(newItem.fiber / qtyNum, 2),
+        fat: fmtPrecise(newItem.fat / qtyNum, 2),
+        satFat: fmtPrecise(newItem.satFat / qtyNum, 2),
+        transFat: fmtPrecise(newItem.transFat / qtyNum, 2),
+        sodium: fmtPrecise(newItem.sodium / qtyNum, 2),
+        potassium: fmtPrecise(newItem.potassium / qtyNum, 2),
+        cholesterol: fmtPrecise(newItem.cholesterol / qtyNum, 2)
+    };
+
+    const existingCatIdx = foodCatalog.findIndex(f => f.name.toLowerCase() === unitItem.name.toLowerCase());
+    if (existingCatIdx === -1) {
+        foodCatalog.push(unitItem);
+    } else {
+        foodCatalog[existingCatIdx] = {
+            ...foodCatalog[existingCatIdx],
+            ...unitItem,
+            photo: finalPhotoPath || foodCatalog[existingCatIdx].photo || null
+        };
+    }
+
+    pendingFoodPhotoBase64 = null;
+    closeFoodModal();
+    saveDataAndSync();
+}
+
+function autofillFoodCatalog(name) {
+    const found = foodCatalog.find(f => f.name.toLowerCase() === String(name || '').toLowerCase());
+    if (found) {
+        fillFormWithNutritionData(found);
+        loadFoodPhotoPreview(found.photo || null);
+    }
+}
+
+function fillFormWithNutritionData(item) {
+    const baseG = getSafeBaseGrams(item, 100);
+    if (item.name) document.getElementById('food-name').value = item.name;
+    document.getElementById('food-qty').value = 1;
+    document.getElementById('food-base-grams').value = baseG;
+    document.getElementById('food-actual-grams').value = '';
+    document.getElementById('food-calories').value = fmtPrecise(item.calories ?? 0, 1);
+    document.getElementById('food-protein').value = fmtPrecise(item.protein ?? 0, 2);
+    document.getElementById('food-carbs').value = fmtPrecise(item.carbs ?? 0, 2);
+    document.getElementById('food-sugar').value = fmtPrecise(item.sugar ?? 0, 2);
+    document.getElementById('food-fiber').value = fmtPrecise(item.fiber ?? 0, 2);
+    document.getElementById('food-fat').value = fmtPrecise(item.fat ?? 0, 2);
+    document.getElementById('food-satfat').value = fmtPrecise(item.satFat ?? 0, 2);
+    document.getElementById('food-transfat').value = fmtPrecise(item.transFat ?? 0, 2);
+    document.getElementById('food-sodium').value = fmtPrecise(item.sodium ?? 0, 1);
+    document.getElementById('food-potassium').value = fmtPrecise(item.potassium ?? 0, 1);
+    document.getElementById('food-cholesterol').value = fmtPrecise(item.cholesterol ?? 0, 1);
+    setBaseNutritionFromCurrentInputs();
 }
 
 function renderSmartMacroSyncCard() {
@@ -1234,113 +1393,8 @@ function applyQuantityMultiplier() {
     document.getElementById('food-cholesterol').value = fmtPrecise(baseNutrition.cholesterol * mult, 1);
 }
 
-function calcGramMultiplier() {
-    const baseG = parseFloat(document.getElementById('food-base-grams')?.value) || 100;
-    const actualG = parseFloat(document.getElementById('food-actual-grams')?.value);
-    if (!actualG || actualG <= 0) return;
-
-    const mult = fmtPrecise(actualG / baseG, 3);
-    document.getElementById('food-qty').value = mult;
-    applyQuantityMultiplier();
-}
-
-function openFoodModal(mealType, itemIndex = null) {
-    document.getElementById('edit-meal-type').value = mealType;
-    document.getElementById('edit-item-index').value = itemIndex !== null ? itemIndex : '';
-    document.getElementById('modal-title').innerText = itemIndex !== null ? `แก้ไขรายการ (${mealType})` : `เพิ่มรายการ (${mealType})`;
-
-    if (itemIndex !== null) {
-        const item = allMealsHistory[currentDateKey].meals[mealType][itemIndex];
-        document.getElementById('food-name').value = item.name || '';
-        document.getElementById('food-qty').value = extractMultiplier(item.qty);
-        document.getElementById('food-calories').value = item.calories ?? '';
-        document.getElementById('food-protein').value = item.protein ?? '';
-        document.getElementById('food-carbs').value = item.carbs ?? '';
-        document.getElementById('food-sugar').value = item.sugar ?? '';
-        document.getElementById('food-fiber').value = item.fiber ?? '';
-        document.getElementById('food-fat').value = item.fat ?? '';
-        document.getElementById('food-satfat').value = item.satFat ?? '';
-        document.getElementById('food-transfat').value = item.transFat ?? '';
-        document.getElementById('food-sodium').value = item.sodium ?? '';
-        document.getElementById('food-potassium').value = item.potassium ?? '';
-        document.getElementById('food-cholesterol').value = item.cholesterol ?? '';
-        setBaseNutritionFromCurrentInputs();
-        loadFoodPhotoPreview(item.photo || null);
-    } else {
-        document.getElementById('food-form').reset();
-        document.getElementById('food-qty').value = 1;
-        document.getElementById('food-base-grams').value = 100;
-        baseNutrition = null;
-        removeFoodPhoto();
-    }
-    document.getElementById('food-modal').classList.remove('hidden');
-}
-
 function closeFoodModal() {
     document.getElementById('food-modal').classList.add('hidden');
-}
-
-async function handleFoodSubmit(e) {
-    e.preventDefault();
-    const mealType = document.getElementById('edit-meal-type').value;
-    const itemIndex = document.getElementById('edit-item-index').value;
-    const rawName = (document.getElementById('food-name').value || '').trim();
-    if (!rawName) return;
-
-    const qtyNum = Math.max(0.01, extractMultiplier(document.getElementById('food-qty').value));
-    const nonNeg = (id) => Math.max(0, Number(document.getElementById(id)?.value) || 0);
-
-    let finalPhotoPath = currentFoodPhotoPath;
-    if (pendingFoodPhotoBase64) {
-        setSyncStatus('syncing', 'กำลังอัปโหลดรูปอาหาร...');
-        const uploadedPath = await uploadImageToGitHubFolder('images', 'food', pendingFoodPhotoBase64);
-        if (uploadedPath) finalPhotoPath = uploadedPath;
-    }
-
-    const newItem = {
-        name: rawName,
-        qty: qtyNum,
-        photo: finalPhotoPath || null,
-        calories: fmtPrecise(nonNeg('food-calories'), 1),
-        protein: fmtPrecise(nonNeg('food-protein'), 2),
-        carbs: fmtPrecise(nonNeg('food-carbs'), 2),
-        sugar: fmtPrecise(nonNeg('food-sugar'), 2),
-        fiber: fmtPrecise(nonNeg('food-fiber'), 2),
-        fat: fmtPrecise(nonNeg('food-fat'), 2),
-        satFat: fmtPrecise(nonNeg('food-satfat'), 2),
-        transFat: fmtPrecise(nonNeg('food-transfat'), 2),
-        sodium: fmtPrecise(nonNeg('food-sodium'), 1),
-        potassium: fmtPrecise(nonNeg('food-potassium'), 1),
-        cholesterol: fmtPrecise(nonNeg('food-cholesterol'), 1)
-    };
-
-    const dayData = getDayData(currentDateKey);
-    if (itemIndex !== '') dayData.meals[mealType][Number(itemIndex)] = newItem;
-    else dayData.meals[mealType].push(newItem);
-
-    const unitItem = {
-        name: newItem.name,
-        photo: finalPhotoPath || null,
-        calories: fmtPrecise(newItem.calories / qtyNum, 2),
-        protein: fmtPrecise(newItem.protein / qtyNum, 2),
-        carbs: fmtPrecise(newItem.carbs / qtyNum, 2),
-        sugar: fmtPrecise(newItem.sugar / qtyNum, 2),
-        fiber: fmtPrecise(newItem.fiber / qtyNum, 2),
-        fat: fmtPrecise(newItem.fat / qtyNum, 2),
-        satFat: fmtPrecise(newItem.satFat / qtyNum, 2),
-        transFat: fmtPrecise(newItem.transFat / qtyNum, 2),
-        sodium: fmtPrecise(newItem.sodium / qtyNum, 2),
-        potassium: fmtPrecise(newItem.potassium / qtyNum, 2),
-        cholesterol: fmtPrecise(newItem.cholesterol / qtyNum, 2)
-    };
-
-    const existingCatIdx = foodCatalog.findIndex(f => f.name.toLowerCase() === unitItem.name.toLowerCase());
-    if (existingCatIdx === -1) foodCatalog.push(unitItem);
-    else if (finalPhotoPath) foodCatalog[existingCatIdx].photo = finalPhotoPath;
-
-    pendingFoodPhotoBase64 = null;
-    closeFoodModal();
-    saveDataAndSync();
 }
 
 function deleteMealItem(mealType, index) {
@@ -1354,31 +1408,6 @@ function updateCatalogDatalist() {
     const datalist = document.getElementById('food-catalog-list');
     if (!datalist) return;
     datalist.innerHTML = (foodCatalog || []).map(f => `<option value="${f.name}">(${fmtPrecise(f.calories, 1)} kcal, โปรตีน ${fmtPrecise(f.protein, 2)}g)</option>`).join('');
-}
-
-function autofillFoodCatalog(name) {
-    const found = foodCatalog.find(f => f.name.toLowerCase() === name.toLowerCase());
-    if (found) {
-        fillFormWithNutritionData(found);
-        loadFoodPhotoPreview(found.photo || null);
-    }
-}
-
-function fillFormWithNutritionData(item) {
-    if (item.name) document.getElementById('food-name').value = item.name;
-    document.getElementById('food-qty').value = 1;
-    document.getElementById('food-calories').value = fmtPrecise(item.calories ?? 0, 1);
-    document.getElementById('food-protein').value = fmtPrecise(item.protein ?? 0, 2);
-    document.getElementById('food-carbs').value = fmtPrecise(item.carbs ?? 0, 2);
-    document.getElementById('food-sugar').value = fmtPrecise(item.sugar ?? 0, 2);
-    document.getElementById('food-fiber').value = fmtPrecise(item.fiber ?? 0, 2);
-    document.getElementById('food-fat').value = fmtPrecise(item.fat ?? 0, 2);
-    document.getElementById('food-satfat').value = fmtPrecise(item.satFat ?? 0, 2);
-    document.getElementById('food-transfat').value = fmtPrecise(item.transFat ?? 0, 2);
-    document.getElementById('food-sodium').value = fmtPrecise(item.sodium ?? 0, 1);
-    document.getElementById('food-potassium').value = fmtPrecise(item.potassium ?? 0, 1);
-    document.getElementById('food-cholesterol').value = fmtPrecise(item.cholesterol ?? 0, 1);
-    setBaseNutritionFromCurrentInputs();
 }
 
 // Photo Preview, OCR, Barcode & Gemini AI
