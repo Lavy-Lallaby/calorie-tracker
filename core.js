@@ -1421,6 +1421,60 @@ function onCalendarDatePicked(pickedDateKey) {
     renderActivePageUI();
 }
 
+function getNormalRangeForMetric(key) {
+    if (key === 'weight') {
+        const targetW = Number(userGoals?.targetWeight);
+        if (!isNaN(targetW) && targetW > 0) {
+            return { min: targetW - 1, max: targetW + 1, mode: 'band' };
+        }
+        return { min: null, max: null, mode: 'lower_is_better' };
+    }
+
+    const ranges = {
+        water:    { min: 40, max: 60, mode: 'band' },
+        fat:      { min: 15, max: 25, mode: 'band' },
+        visceral: { min: 1,  max: 9,  mode: 'band' },
+        armL:     { min: 15, max: 25, mode: 'band' },
+        armR:     { min: 15, max: 25, mode: 'band' },
+        legL:     { min: 18, max: 28, mode: 'band' },
+        legR:     { min: 18, max: 28, mode: 'band' }
+    };
+    return ranges[key] || { min: null, max: null, mode: 'band' };
+}
+
+function getDistanceToNormalRange(val, rangeCfg) {
+    const v = Number(val);
+    if (isNaN(v)) return 0;
+
+    if (rangeCfg?.mode === 'lower_is_better') {
+        return Math.max(0, v);
+    }
+
+    const hasMin = rangeCfg?.min !== null && rangeCfg?.min !== undefined && !isNaN(Number(rangeCfg.min));
+    const hasMax = rangeCfg?.max !== null && rangeCfg?.max !== undefined && !isNaN(Number(rangeCfg.max));
+    const minV = hasMin ? Number(rangeCfg.min) : -Infinity;
+    const maxV = hasMax ? Number(rangeCfg.max) : Infinity;
+
+    if (v < minV) return minV - v;
+    if (v > maxV) return v - maxV;
+    return 0; // อยู่ในช่วงปกติ ระยะห่าง = 0
+}
+
+function evaluateRangeTrendColor(key, firstVal, lastVal) {
+    const cfg = getNormalRangeForMetric(key);
+    const startDist = getDistanceToNormalRange(firstVal, cfg);
+    const endDist = getDistanceToNormalRange(lastVal, cfg);
+
+    // อยู่ในช่วงปกติแล้ว และไม่ถอยห่าง -> เขียว
+    if (endDist === 0 && startDist === 0) return 'text-emerald-400 font-bold';
+    // ขยับเข้าใกล้ช่วงปกติมากขึ้น (หรือเข้าสู่ช่วงปกติ) -> เขียว
+    if (endDist < startDist) return 'text-emerald-400 font-bold';
+    // ถอยห่างจากช่วงปกติมากขึ้น -> แดง
+    if (endDist > startDist) return 'text-rose-400 font-bold';
+
+    return 'text-slate-300';
+}
+
 applyAppTheme(localStorage.getItem('fitTracker_theme') || 'dark');
 
 // ------------------------------------------
