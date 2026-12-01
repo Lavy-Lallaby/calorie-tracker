@@ -1138,20 +1138,7 @@ function renderWeightAndBodyComp() {
 var bodyChartRange = (typeof bodyChartRange !== 'undefined') ? bodyChartRange : '7d'; // '7d' | '1m' | '6m' | '1y'
 var selectedEightPointInfo = (typeof selectedEightPointInfo !== 'undefined') ? selectedEightPointInfo : null;
 
-var EIGHT_SERIES_CONFIG = [
-    { key: 'weight',   label: 'น้ำหนัก',  unit: 'kg', color: '#c084fc' },
-    { key: 'fat',      label: 'ไขมัน',    unit: '%',  color: '#fbbf24' },
-    { key: 'visceral', label: 'ช่องท้อง', unit: '',   color: '#fb7185' },
-    { key: 'water',    label: 'น้ำในตัว', unit: '%',  color: '#38bdf8' },
-    { key: 'armL',     label: 'แขนซ้าย',  unit: '%',  color: '#34d399' },
-    { key: 'armR',     label: 'แขนขวา',  unit: '%',  color: '#2dd4bf' },
-    { key: 'legL',     label: 'ขาซ้าย',   unit: '%',  color: '#f97316' },
-    { key: 'legR',     label: 'ขาขวา',   unit: '%',  color: '#a3e635' }
-];
 
-var visibleEightSeries = (typeof visibleEightSeries !== 'undefined')
-    ? visibleEightSeries
-    : { weight: true, fat: true, visceral: true, water: true, armL: true, armR: true, legL: true, legR: true };
 
 function setBodyChartRange(range) {
     if (['7d', '1m', '6m', '1y'].indexOf(range) !== -1) {
@@ -1193,29 +1180,6 @@ function parseEightDateToTs(dateKey) {
     var parts = dateKey.split('-');
     if (parts.length !== 3) return NaN;
     return new Date(Number(parts[0]), Number(parts[1]) - 1, Number(parts[2])).getTime();
-}
-
-// วันไหนไม่มีข้อมูลของตัวชี้วัดนั้น -> คืนค่า null (ว่างๆ)
-function getEightDayValue(dayObj, key) {
-    if (!dayObj || typeof dayObj !== 'object') return null;
-    var bc = (dayObj.bodyComp && typeof dayObj.bodyComp === 'object') ? dayObj.bodyComp : {};
-    var pickOrNull = function (v, allowZero) {
-        if (v === null || v === undefined || v === '') return null;
-        var n = parseFloat(v);
-        if (isNaN(n)) return null;
-        if (!allowZero && n <= 0) return null;
-        return n;
-    };
-
-    if (key === 'weight')   return pickOrNull(dayObj.weight, false);
-    if (key === 'fat')      return pickOrNull(bc.fatPct, true);
-    if (key === 'visceral') return pickOrNull(bc.visceral, true);
-    if (key === 'water')    return pickOrNull(bc.waterPct, true);
-    if (key === 'armL')     return pickOrNull(bc.armL, true);
-    if (key === 'armR')     return pickOrNull(bc.armR, true);
-    if (key === 'legL')     return pickOrNull(bc.legL, true);
-    if (key === 'legR')     return pickOrNull(bc.legR, true);
-    return null;
 }
 
 function collectEightRangeTimeline(range) {
@@ -1370,6 +1334,77 @@ function buildEightLinesSvg(timeline) {
     ].join('');
 }
 
+var EIGHT_SERIES_CONFIG = [
+    { key: 'weight',   label: 'น้ำหนัก',   unit: 'kg', color: '#c084fc' },
+    { key: 'muscle',   label: 'กล้ามเนื้อ', unit: 'kg', color: '#4ade80' },
+    { key: 'fat',      label: 'ไขมัน',     unit: '%',  color: '#fbbf24' },
+    { key: 'visceral', label: 'ช่องท้อง',  unit: '',   color: '#fb7185' },
+    { key: 'water',    label: 'น้ำในตัว',  unit: '%',  color: '#38bdf8' },
+    { key: 'armL',     label: 'แขนซ้าย',   unit: '%',  color: '#34d399' },
+    { key: 'armR',     label: 'แขนขวา',   unit: '%',  color: '#2dd4bf' },
+    { key: 'legL',     label: 'ขาซ้าย',    unit: '%',  color: '#f97316' },
+    { key: 'legR',     label: 'ขาขวา',    unit: '%',  color: '#a3e635' }
+];
+
+var visibleEightSeries = (typeof visibleEightSeries !== 'undefined')
+    ? Object.assign({ weight: true, muscle: true, fat: true, visceral: true, water: true, armL: true, armR: true, legL: true, legR: true }, visibleEightSeries)
+    : { weight: true, muscle: true, fat: true, visceral: true, water: true, armL: true, armR: true, legL: true, legR: true };
+
+function getEightDayValue(dayObj, key) {
+    if (!dayObj || typeof dayObj !== 'object') return null;
+    var bc = (dayObj.bodyComp && typeof dayObj.bodyComp === 'object') ? dayObj.bodyComp : {};
+    var pickOrNull = function (v, allowZero) {
+        if (v === null || v === undefined || v === '') return null;
+        var n = parseFloat(v);
+        if (isNaN(n)) return null;
+        if (!allowZero && n <= 0) return null;
+        return n;
+    };
+
+    if (key === 'weight')   return pickOrNull(dayObj.weight, false);
+    if (key === 'muscle')   return pickOrNull(bc.muscleKg, false);
+    if (key === 'fat')      return pickOrNull(bc.fatPct, true);
+    if (key === 'visceral') return pickOrNull(bc.visceral, true);
+    if (key === 'water')    return pickOrNull(bc.waterPct, true);
+    if (key === 'armL')     return pickOrNull(bc.armL, true);
+    if (key === 'armR')     return pickOrNull(bc.armR, true);
+    if (key === 'legL')     return pickOrNull(bc.legL, true);
+    if (key === 'legR')     return pickOrNull(bc.legR, true);
+    return null;
+}
+
+function renderSummaryRowButton(cfg, timeline, extraClasses) {
+    var pts = timeline.seriesMap[cfg.key] || [];
+    var isOn = !!visibleEightSeries[cfg.key];
+    var deltaText = '0' + (cfg.unit ? ' ' + cfg.unit : '');
+    var deltaCls = 'text-slate-400';
+
+    if (pts.length >= 2) {
+        var firstVal = pts[0].val;
+        var lastVal = pts[pts.length - 1].val;
+        var diff = Math.round((lastVal - firstVal) * 100) / 100;
+        var sign = diff > 0 ? '+' : '';
+        deltaText = sign + diff + (cfg.unit ? ' ' + cfg.unit : '');
+        deltaCls = (typeof evaluateRangeTrendColor === 'function')
+            ? evaluateRangeTrendColor(cfg.key, firstVal, lastVal)
+            : (diff === 0 ? 'text-slate-400' : (diff < 0 ? 'text-emerald-400 font-bold' : 'text-rose-400 font-bold'));
+    } else if (pts.length === 1) {
+        deltaText = pts[0].val + (cfg.unit ? ' ' + cfg.unit : '');
+        deltaCls = 'text-slate-300';
+    }
+
+    var stateCls = isOn ? 'bg-slate-900 border-slate-700' : 'bg-slate-950/50 border-slate-800/60 opacity-45';
+    return [
+        '<button type="button" onclick="toggleEightLineSeries(\'' + cfg.key + '\')" class="flex items-center justify-between gap-2 px-2.5 py-2 rounded-xl border text-left transition ' + stateCls + (extraClasses ? ' ' + extraClasses : '') + '">',
+        '<span class="flex items-center gap-1.5 min-w-0">',
+        '<span class="w-2.5 h-2.5 rounded-full shrink-0" style="background:' + cfg.color + '"></span>',
+        '<span class="text-[11px] font-semibold text-slate-200 truncate">' + cfg.label + '</span>',
+        '</span>',
+        '<span class="text-[11px] shrink-0 ' + deltaCls + '">' + deltaText + '</span>',
+        '</button>'
+    ].join('');
+}
+
 function renderBodyCompositionChart() {
     var box = document.getElementById('body-composition-chart-box');
     if (!box) return;
@@ -1382,42 +1417,18 @@ function renderBodyCompositionChart() {
         { id: '1y', label: '1 ปี' }
     ];
 
-    var summaryRowsHtml = EIGHT_SERIES_CONFIG.map(function (cfg) {
-        var pts = timeline.seriesMap[cfg.key] || [];
-        var isOn = !!visibleEightSeries[cfg.key];
-        // ถ้าไม่มีข้อมูลให้เป็น 0 ไปก่อน
-        var deltaText = '0' + (cfg.unit ? ' ' + cfg.unit : '');
-        var deltaCls = 'text-slate-400';
+    var weightCfg = EIGHT_SERIES_CONFIG[0];
+    var weightTopBarHtml = renderSummaryRowButton(weightCfg, timeline, 'w-full px-3 py-2.5');
 
-        if (pts.length >= 2) {
-            var firstVal = pts[0].val;
-            var lastVal = pts[pts.length - 1].val;
-            var diff = Math.round((lastVal - firstVal) * 100) / 100;
-            var sign = diff > 0 ? '+' : '';
-            deltaText = sign + diff + (cfg.unit ? ' ' + cfg.unit : '');
-            deltaCls = evaluateRangeTrendColor(cfg.key, firstVal, lastVal);
-        } else if (pts.length === 1) {
-            var singleCfg = getNormalRangeForMetric(cfg.key);
-            var singleDist = getDistanceToNormalRange(pts[0].val, singleCfg);
-            deltaText = pts[0].val + (cfg.unit ? ' ' + cfg.unit : '');
-            deltaCls = singleDist === 0 ? 'text-emerald-400 font-bold' : 'text-slate-300';
-        }
-
-        return [
-            '<button type="button" onclick="toggleEightLineSeries(\'' + cfg.key + '\')" class="flex items-center justify-between gap-1 px-2 py-1.5 rounded-xl border text-left transition ' + (isOn ? 'bg-slate-900 border-slate-700' : 'bg-slate-950/50 border-slate-800/60 opacity-45') + '">',
-            '<span class="flex items-center gap-1.5 min-w-0">',
-            '<span class="w-2.5 h-2.5 rounded-full shrink-0" style="background:' + cfg.color + '"></span>',
-            '<span class="text-[10px] font-semibold text-slate-200 truncate">' + cfg.label + '</span>',
-            '</span>',
-            '<span class="text-[10px] shrink-0 ' + deltaCls + '">' + deltaText + '</span>',
-            '</button>'
-        ].join('');
+    var gridItems = EIGHT_SERIES_CONFIG.slice(1);
+    var summaryRowsHtml = gridItems.map(function (cfg) {
+        return renderSummaryRowButton(cfg, timeline, 'px-2 py-1.5');
     }).join('');
 
     box.innerHTML = [
         '<div class="bg-slate-950/80 p-3 rounded-2xl border border-slate-800 space-y-2.5">',
         '<div class="flex items-center justify-between gap-2 flex-wrap">',
-        '<span class="text-xs font-bold text-white"><i class="fa-solid fa-chart-line text-emerald-400 mr-1.5"></i>กราฟรวม 8 เส้น (สัดส่วน & น้ำหนัก)</span>',
+        '<span class="text-xs font-bold text-white"><i class="fa-solid fa-chart-line text-emerald-400 mr-1.5"></i>กราฟรวมสัดส่วน & น้ำหนัก</span>',
         '<div class="flex items-center gap-1.5">',
         '<button type="button" onclick="setAllEightLineSeries(true)" class="text-[9px] px-1.5 py-0.5 rounded bg-slate-800 text-slate-300 border border-slate-700">เปิดหมด</button>',
         '<div class="flex bg-slate-900 p-0.5 rounded-lg border border-slate-800 text-[10px]">',
@@ -1429,6 +1440,7 @@ function renderBodyCompositionChart() {
         '</div>',
         '</div>',
         buildEightLinesSvg(timeline),
+        weightTopBarHtml,
         '<div class="grid grid-cols-2 gap-1.5">',
         summaryRowsHtml,
         '</div>',
