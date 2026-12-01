@@ -1390,16 +1390,17 @@ function renderBodyCompositionChart() {
         var deltaCls = 'text-slate-400';
 
         if (pts.length >= 2) {
-            var diff = Math.round((pts[pts.length - 1].val - pts[0].val) * 100) / 100;
+            var firstVal = pts[0].val;
+            var lastVal = pts[pts.length - 1].val;
+            var diff = Math.round((lastVal - firstVal) * 100) / 100;
             var sign = diff > 0 ? '+' : '';
             deltaText = sign + diff + (cfg.unit ? ' ' + cfg.unit : '');
-            var lowerBetter = (cfg.key === 'weight' || cfg.key === 'fat' || cfg.key === 'visceral');
-            deltaCls = diff === 0
-                ? 'text-slate-400'
-                : ((lowerBetter ? diff < 0 : diff > 0) ? 'text-emerald-400 font-bold' : 'text-rose-400 font-bold');
+            deltaCls = evaluateRangeTrendColor(cfg.key, firstVal, lastVal);
         } else if (pts.length === 1) {
+            var singleCfg = getNormalRangeForMetric(cfg.key);
+            var singleDist = getDistanceToNormalRange(pts[0].val, singleCfg);
             deltaText = pts[0].val + (cfg.unit ? ' ' + cfg.unit : '');
-            deltaCls = 'text-slate-300';
+            deltaCls = singleDist === 0 ? 'text-emerald-400 font-bold' : 'text-slate-300';
         }
 
         return [
