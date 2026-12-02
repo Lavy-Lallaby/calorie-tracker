@@ -1195,6 +1195,79 @@ function renderBurnModeCard() {
 // ------------------------------------------
 // 6. Daily Macro Ceiling Bars & Nutrition Coach
 // ------------------------------------------
+let nutrientChartViewMode = 'daily'; // 'daily' | 'weekly'
+
+function getSundayToSelectedDateKeys(dateKey) {
+    const [y, m, d] = dateKey.split('-').map(Number);
+    const selectedDate = new Date(y, m - 1, d);
+    const dayOfWeek = selectedDate.getDay(); // 0 = อาทิตย์, 1 = จันทร์, ..., 6 = เสาร์
+
+    const keys = [];
+    for (let i = 0; i <= dayOfWeek; i++) {
+        const dt = new Date(y, m - 1, d - (dayOfWeek - i));
+        keys.push(getFormattedDateKey(dt));
+    }
+    return keys;
+}
+
+function getWeeklyCumulativeCalorieSummary(dateKey) {
+    const dayNamesTh = ['อา.', 'จ.', 'อ.', 'พ.', 'พฤ.', 'ศ.', 'ส.'];
+    const keys = getSundayToSelectedDateKeys(dateKey);
+    const dayCount = keys.length;
+
+    let sumMin = 0;
+    let sumMax = 0;
+    let sumConsumed = 0;
+    let sumBurned = 0;
+
+    const dailyBreakdown = keys.map((k, idx) => {
+        const g = getDayCalorieGoals(k);
+        const dObj = allMealsHistory[k];
+        let cal = 0;
+        if (dObj && dObj.meals) {
+            Object.values(dObj.meals).forEach(list => {
+                (list || []).forEach(item => {
+                    cal += Number(item.calories || 0);
+                });
+            });
+        }
+        const burn = dObj ? getTotalBurned(dObj).totalBurn : 0;
+
+        sumMin += Number(g.min || 0);
+        sumMax += Number(g.max || 0);
+        sumConsumed += cal;
+        sumBurned += burn;
+
+        return {
+            dateKey: k,
+            label: dayNamesTh[idx],
+            min: Number(g.min || 0),
+            max: Number(g.max || 0),
+            consumed: fmtPrecise(cal, 1),
+            burned: burn
+        };
+    });
+
+    const effectiveMax = sumMax + sumBurned;
+    const remainingToMax = fmtPrecise(effectiveMax - sumConsumed, 1);
+    const remainingToMin = fmtPrecise(sumMin - sumConsumed, 1);
+
+    return {
+        rangeLabel: dayCount === 1
+            ? dailyBreakdown[0].label
+            : `${dailyBreakdown[0].label}–${dailyBreakdown[dayCount - 1].label}`,
+        dayCount,
+        sumMin: fmtPrecise(sumMin, 0),
+        sumMax: fmtPrecise(sumMax, 0),
+        effectiveMax: fmtPrecise(effectiveMax, 1),
+        sumConsumed: fmtPrecise(sumConsumed, 1),
+        sumBurned: fmtPrecise(sumBurned, 1),
+        remainingToMax,
+        remainingToMin,
+        dailyBreakdown
+    };
+}
+
 function setNutrientChartViewMode(mode, event) {
     if (event) {
         event.preventDefault();
