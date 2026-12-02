@@ -1477,73 +1477,107 @@ function evaluateRangeTrendColor(key, firstVal, lastVal) {
 
 let nutrientChartViewMode = 'daily'; // 'daily' | 'weekly'
 
-function getSundayToSelectedDateKeys(dateKey) {
+function getFullWeekDateKeys(dateKey) {
     const [y, m, d] = dateKey.split('-').map(Number);
     const selectedDate = new Date(y, m - 1, d);
-    const dayOfWeek = selectedDate.getDay(); // 0 = อาทิตย์, 1 = จันทร์, ..., 6 = เสาร์
+    const dayOfWeek = selectedDate.getDay(); // 0 = อาทิตย์ ... 6 = เสาร์
+    const sundayDate = new Date(y, m - 1, d - dayOfWeek);
 
     const keys = [];
-    for (let i = 0; i <= dayOfWeek; i++) {
-        const dt = new Date(y, m - 1, d - (dayOfWeek - i));
+    for (let i = 0; i < 7; i++) {
+        const dt = new Date(
+            sundayDate.getFullYear(),
+            sundayDate.getMonth(),
+            sundayDate.getDate() + i
+        );
         keys.push(getFormattedDateKey(dt));
     }
     return keys;
 }
 
-function getWeeklyCumulativeCalorieSummary(dateKey) {
+function getWeeklyBudgetPoolSummary(dateKey) {
     const dayNamesTh = ['อา.', 'จ.', 'อ.', 'พ.', 'พฤ.', 'ศ.', 'ส.'];
-    const keys = getSundayToSelectedDateKeys(dateKey);
-    const dayCount = keys.length;
+    const keys = getFullWeekDateKeys(dateKey);
 
-    let sumMin = 0;
-    let sumMax = 0;
-    let sumConsumed = 0;
+    const baseCarbsDaily = Number(userGoals.carbsMax) || 150;
+    const baseFatDaily = Number(userGoals.fatMax) || 50;
+
+    let sumMinCal = 0;
+    let sumMaxCal = 0;
     let sumBurned = 0;
+    let sumConsumedCal = 0;
+
+    let sumBudgetCarbs = 0;
+    let sumConsumedCarbs = 0;
+
+    let sumBudgetFat = 0;
+    let sumConsumedFat = 0;
 
     const dailyBreakdown = keys.map((k, idx) => {
         const g = getDayCalorieGoals(k);
         const dObj = allMealsHistory[k];
+        const ov = getDayNutritionOverride(k);
+
         let cal = 0;
+        let carbs = 0;
+        let fat = 0;
+
         if (dObj && dObj.meals) {
             Object.values(dObj.meals).forEach(list => {
                 (list || []).forEach(item => {
                     cal += Number(item.calories || 0);
+                    carbs += Number(item.carbs || 0);
+                    fat += Number(item.fat || 0);
                 });
             });
         }
-        const burn = dObj ? getTotalBurned(dObj).totalBurn : 0;
 
-        sumMin += Number(g.min || 0);
-        sumMax += Number(g.max || 0);
-        sumConsumed += cal;
+        const burn = dObj ? getTotalBurned(dObj).totalBurn : 0;
+        const dayCarbsMax = Number(ov?.carbsMax ?? baseCarbsDaily);
+        const dayFatMax = Number(ov?.fatMax ?? baseFatDaily);
+
+        sumMinCal += Number(g.min || 0);
+        sumMaxCal += Number(g.max || 0);
         sumBurned += burn;
+        sumConsumedCal += cal;
+
+        sumBudgetCarbs += dayCarbsMax;
+        sumConsumedCarbs += carbs;
+
+        sumBudgetFat += dayFatMax;
+        sumConsumedFat += fat;
 
         return {
             dateKey: k,
             label: dayNamesTh[idx],
-            min: Number(g.min || 0),
-            max: Number(g.max || 0),
-            consumed: fmtPrecise(cal, 1),
-            burned: burn
+            minCal: Number(g.min || 0),
+            maxCal: Number(g.max || 0),
+            consumedCal: fmtPrecise(cal, 1),
+            burned: burn,
+            carbs: fmtPrecise(carbs, 1),
+            fat: fmtPrecise(fat, 1)
         };
     });
 
-    const effectiveMax = sumMax + sumBurned;
-    const remainingToMax = fmtPrecise(effectiveMax - sumConsumed, 1);
-    const remainingToMin = fmtPrecise(sumMin - sumConsumed, 1);
+    const effectiveMaxCal = fmtPrecise(sumMaxCal + sumBurned, 1);
+    const remainingCal = fmtPrecise(effectiveMaxCal - sumConsumedCal, 1);
+    const remainingCarbs = fmtPrecise(sumBudgetCarbs - sumConsumedCarbs, 1);
+    const remainingFat = fmtPrecise(sumBudgetFat - sumConsumedFat, 1);
 
     return {
-        rangeLabel: dayCount === 1
-            ? dailyBreakdown[0].label
-            : `${dailyBreakdown[0].label}–${dailyBreakdown[dayCount - 1].label}`,
-        dayCount,
-        sumMin: fmtPrecise(sumMin, 0),
-        sumMax: fmtPrecise(sumMax, 0),
-        effectiveMax: fmtPrecise(effectiveMax, 1),
-        sumConsumed: fmtPrecise(sumConsumed, 1),
+        rangeLabel: 'อา.–ส.',
+        sumMinCal: fmtPrecise(sumMinCal, 0),
+        sumMaxCal: fmtPrecise(sumMaxCal, 0),
+        effectiveMaxCal,
         sumBurned: fmtPrecise(sumBurned, 1),
-        remainingToMax,
-        remainingToMin,
+        sumConsumedCal: fmtPrecise(sumConsumedCal, 1),
+        remainingCal,
+        sumBudgetCarbs: fmtPrecise(sumBudgetCarbs, 1),
+        sumConsumedCarbs: fmtPrecise(sumConsumedCarbs, 1),
+        remainingCarbs,
+        sumBudgetFat: fmtPrecise(sumBudgetFat, 1),
+        sumConsumedFat: fmtPrecise(sumConsumedFat, 1),
+        remainingFat,
         dailyBreakdown
     };
 }
