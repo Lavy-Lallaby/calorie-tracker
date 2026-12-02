@@ -1343,11 +1343,29 @@ function renderWeeklyCalorieQuotaSection() {
     `;
 }
 
+function getCeilingBarColor(pct, isOver) {
+    if (isOver || pct >= 100) return "bg-rose-500";
+    if (pct >= 60) return "bg-amber-400";
+    return "bg-sky-400";
+}
+
+function getGoalFillBarColor(pct) {
+    if (pct >= 85) return "bg-emerald-400";
+    if (pct >= 50) return "bg-amber-400";
+    return "bg-rose-400";
+}
+
+function getGoalFillTextColor(pct) {
+    if (pct >= 85) return "text-emerald-400 font-bold";
+    if (pct >= 50) return "text-amber-300 font-bold";
+    return "text-rose-400 font-bold";
+}
+
 function renderDailyMacroChart() {
     const card = document.getElementById('daily-macro-chart-card');
     if (!card) return;
 
-    const isWeekly = nutrientChartViewMode === 'weekly';
+    const isWeekly = (typeof nutrientChartViewMode !== 'undefined' && nutrientChartViewMode === 'weekly');
     const dayData = getDayData(currentDateKey);
     let totals = { protein: 0, carbs: 0, sugar: 0, fiber: 0, fat: 0, satFat: 0, sodium: 0, potassium: 0, cholesterol: 0 };
     Object.values(dayData.meals || {}).forEach(list => list.forEach(item => {
@@ -1367,26 +1385,28 @@ function renderDailyMacroChart() {
     ];
 
     const goalItems = [
-        { label: "โปรตีน", cur: totals.protein, target: protMin, unit: "g", dec: 2, color: "bg-emerald-400" },
-        { label: "ไฟเบอร์", cur: totals.fiber, target: 25, unit: "g", dec: 2, color: "bg-teal-400" },
-        { label: "โพแทสเซียม", cur: totals.potassium, target: 3500, unit: "mg", dec: 1, color: "bg-lime-400" }
+        { label: "โปรตีน", cur: totals.protein, target: protMin, unit: "g", dec: 2 },
+        { label: "ไฟเบอร์", cur: totals.fiber, target: 25, unit: "g", dec: 2 },
+        { label: "โพแทสเซียม", cur: totals.potassium, target: 3500, unit: "mg", dec: 1 }
     ];
 
     const overCount = limitItems.filter(i => i.cur > i.max).length;
-    const weeklySummary = getWeeklyCumulativeCalorieSummary(currentDateKey);
+    const weeklySummary = (typeof getWeeklyBudgetPoolSummary === 'function')
+        ? getWeeklyBudgetPoolSummary(currentDateKey)
+        : null;
 
-    const statusPillHtml = isWeekly
-        ? `<span class="text-[10px] px-2 py-0.5 rounded-full font-semibold ${weeklySummary.remainingToMax < 0 ? 'bg-rose-950 text-rose-300 border border-rose-700/50' : 'bg-sky-950 text-sky-300 border border-sky-700/50'}">${weeklySummary.remainingToMax < 0 ? `เกินสะสม +${fmtPrecise(Math.abs(weeklySummary.remainingToMax), 1)}` : `เหลือ ${fmtPrecise(weeklySummary.remainingToMax, 1)} kcal`}</span>`
+    const statusPillHtml = isWeekly && weeklySummary
+        ? `<span class="text-[10px] px-2 py-0.5 rounded-full font-semibold ${weeklySummary.remainingCal < 0 ? 'bg-rose-950 text-rose-300 border border-rose-700/50' : 'bg-sky-950 text-sky-300 border border-sky-700/50'}">${weeklySummary.remainingCal < 0 ? `เกินสะสม +${fmtPrecise(Math.abs(weeklySummary.remainingCal), 1)}` : `เหลือ ${fmtPrecise(weeklySummary.remainingCal, 1)} kcal`}</span>`
         : `<span class="text-[10px] px-2 py-0.5 rounded-full font-semibold ${overCount > 0 ? 'bg-rose-950 text-rose-300 border border-rose-700/50' : 'bg-emerald-950 text-emerald-300 border border-emerald-700/50'}">${overCount > 0 ? `เกินเกณฑ์ ${overCount} รายการ` : 'ยังไม่เกินเกณฑ์'}</span>`;
 
-    const bodyContentHtml = isWeekly
+    const bodyContentHtml = isWeekly && typeof renderWeeklyCalorieQuotaSection === 'function'
         ? renderWeeklyCalorieQuotaSection()
         : `
             <div class="space-y-2">
                 ${limitItems.map(item => {
                     const pct = item.max > 0 ? Math.round((item.cur / item.max) * 100) : 0;
                     const isOver = item.cur > item.max;
-                    const barColor = isOver ? "bg-rose-500" : (pct >= 80 ? "bg-amber-400" : "bg-sky-400");
+                    const barColor = getCeilingBarColor(pct, isOver);
                     return `
                         <div class="space-y-1">
                             <div class="flex justify-between items-center text-[11px]">
@@ -1402,11 +1422,19 @@ function renderDailyMacroChart() {
             </div>
             <div class="grid grid-cols-3 gap-1.5 pt-2 border-t border-slate-800/80">
                 ${goalItems.map(item => {
-                    const pct = Math.min(100, Math.round((item.cur / item.target) * 100));
+                    const rawPct = item.target > 0 ? Math.round((item.cur / item.target) * 100) : 0;
+                    const widthPct = Math.min(100, Math.max(0, rawPct));
+                    const barColor = getGoalFillBarColor(rawPct);
+                    const pctTextClass = getGoalFillTextColor(rawPct);
                     return `
                         <div class="bg-slate-950/70 p-2 rounded-xl border border-slate-800 space-y-1">
-                            <div class="flex justify-between text-[10px]"><span class="text-slate-300">${item.label}</span><span class="text-emerald-400 font-bold">${pct}%</span></div>
-                            <div class="w-full h-1.5 bg-slate-900 rounded-full overflow-hidden"><div class="${item.color} h-full" style="width:${pct}%"></div></div>
+                            <div class="flex justify-between text-[10px]">
+                                <span class="text-slate-300">${item.label}</span>
+                                <span class="${pctTextClass}">${rawPct}%</span>
+                            </div>
+                            <div class="w-full h-1.5 bg-slate-900 rounded-full overflow-hidden">
+                                <div class="${barColor} h-full transition-all" style="width:${widthPct}%"></div>
+                            </div>
                             <div class="text-[9px] text-slate-400 text-right">${fmtPrecise(item.cur, item.dec)}/${item.target}${item.unit}</div>
                         </div>
                     `;
