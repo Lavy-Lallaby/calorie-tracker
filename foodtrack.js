@@ -1205,59 +1205,65 @@ function setNutrientChartViewMode(mode, event) {
 }
 
 function renderWeeklyCalorieQuotaSection() {
-    const w = getWeeklyCumulativeCalorieSummary(currentDateKey);
-    const isOverMax = w.remainingToMax < 0;
-    const isUnderMin = w.sumConsumed < w.sumMin;
-    const pct = Math.min(100, Math.max(0, Math.round((w.sumConsumed / Math.max(1, w.effectiveMax)) * 100)));
+    const w = getWeeklyBudgetPoolSummary(currentDateKey);
+    const isCalOver = w.remainingCal < 0;
+    const isCarbsOver = w.remainingCarbs < 0;
+    const isFatOver = w.remainingFat < 0;
+    const hasAnyOver = isCalOver || isCarbsOver || isFatOver;
 
-    let statusBadge = `<span class="text-[10px] px-2 py-0.5 rounded-full bg-emerald-950 text-emerald-300 border border-emerald-700/50 font-semibold">อยู่ในกรอบสะสม</span>`;
-    let quotaText = `<span class="text-emerald-400 font-extrabold">โควตาเหลืออีก ${fmtPrecise(w.remainingToMax, 1).toLocaleString()} kcal</span>`;
-    let adviceText = `ช่วง ${w.rangeLabel} (${w.dayCount} วัน) รวมกรอบ ${w.sumMin.toLocaleString()}–${w.sumMax.toLocaleString()} kcal` + (w.sumBurned > 0 ? ` (+เผาผลาญ ${w.sumBurned.toLocaleString()})` : '');
+    const calPct = Math.min(100, Math.max(0, Math.round((w.sumConsumedCal / Math.max(1, w.effectiveMaxCal)) * 100)));
+    const carbsPct = Math.min(100, Math.max(0, Math.round((w.sumConsumedCarbs / Math.max(1, w.sumBudgetCarbs)) * 100)));
+    const fatPct = Math.min(100, Math.max(0, Math.round((w.sumConsumedFat / Math.max(1, w.sumBudgetFat)) * 100)));
 
-    if (isOverMax) {
-        const overVal = fmtPrecise(Math.abs(w.remainingToMax), 1);
-        statusBadge = `<span class="text-[10px] px-2 py-0.5 rounded-full bg-rose-950 text-rose-300 border border-rose-700/50 font-semibold">เกินกรอบสะสม +${overVal.toLocaleString()}</span>`;
-        quotaText = `<span class="text-rose-400 font-extrabold">เกินโควตาไปแล้ว ${overVal.toLocaleString()} kcal</span>`;
-        adviceText = `ช่วง ${w.rangeLabel} เกินเพดานสะสม (${w.effectiveMax.toLocaleString()} kcal) — ควรคุม/ลดแคลอรีในวันปัจจุบันและวันถัดไปลงเพื่อดึงเฉลี่ยกลับมา`;
-    } else if (isUnderMin) {
-        adviceText += ` • ยังต่ำกว่าขั้นต่ำรวม ${fmtPrecise(w.remainingToMin, 1).toLocaleString()} kcal`;
-    }
+    const renderPoolRow = (title, used, budget, rem, unit, pct, isOver) => {
+        const remText = isOver
+            ? `<span class="text-rose-400 font-bold">เกิน ${fmtPrecise(Math.abs(rem), 1).toLocaleString()}${unit}</span>`
+            : `<span class="text-emerald-400 font-bold">เหลือ ${fmtPrecise(rem, 1).toLocaleString()}${unit}</span>`;
+        const barColor = isOver ? 'bg-rose-500' : (pct >= 85 ? 'bg-amber-400' : 'bg-sky-400');
+
+        return `
+            <div class="space-y-1">
+                <div class="flex items-center justify-between gap-2 text-[11px]">
+                    <span class="text-slate-200 font-semibold">${title}</span>
+                    <span class="text-slate-300">${used.toLocaleString()} / <b class="text-amber-300">${budget.toLocaleString()}${unit}</b> • ${remText}</span>
+                </div>
+                <div class="w-full h-1.5 bg-slate-900 rounded-full overflow-hidden border border-slate-800">
+                    <div class="${barColor} h-full rounded-full transition-all" style="width: ${pct}%"></div>
+                </div>
+            </div>
+        `;
+    };
+
+    const guideNote = hasAnyOver
+        ? `<span class="text-rose-300">มีบางโควตาทั้งสัปดาห์ (อา.–ส.) เกินงบแล้ว — ควรเกลี่ยลดแคลอรี/คาร์บ/ไขมันในวันที่เหลือของสัปดาห์</span>`
+        : `<span class="text-slate-400">งบทั้งสัปดาห์ (อา.–ส.) รวมกรอบแคล ${w.sumMinCal.toLocaleString()}–${w.effectiveMaxCal.toLocaleString()} kcal${w.sumBurned > 0 ? ` (+เผาผลาญ ${w.sumBurned.toLocaleString()})` : ''} • สามารถดึงโควต้าข้ามวันในสัปดาห์นี้ได้ตามแผน</span>`;
 
     return `
         <div class="space-y-2.5">
-            <div class="bg-slate-950/90 border ${isOverMax ? 'border-rose-500/40' : 'border-slate-800'} rounded-2xl p-3 space-y-2">
+            <div class="bg-slate-950/90 border ${hasAnyOver ? 'border-rose-500/40' : 'border-slate-800'} rounded-2xl p-3 space-y-2.5">
                 <div class="flex items-center justify-between gap-2">
-                    <div class="text-xs font-bold text-white">
-                        สรุปแคลอรีสะสม (${w.rangeLabel} • ${w.dayCount} วัน)
-                    </div>
-                    ${statusBadge}
+                    <div class="text-xs font-bold text-white">โควต้ารวมทั้งสัปดาห์ (${w.rangeLabel})</div>
+                    <span class="text-[10px] px-2 py-0.5 rounded-full font-semibold ${hasAnyOver ? 'bg-rose-950 text-rose-300 border border-rose-700/50' : 'bg-emerald-950 text-emerald-300 border border-emerald-700/50'}">
+                        ${hasAnyOver ? 'เกินโควตารวม' : 'อยู่ในงบทั้งสัปดาห์'}
+                    </span>
                 </div>
 
-                <div class="flex items-baseline justify-between gap-2 flex-wrap">
-                    <div class="text-xs text-slate-300">
-                        กินไปแล้ว: <b class="text-white text-sm">${w.sumConsumed.toLocaleString()}</b> / <span class="text-amber-300 font-semibold">${w.sumMin.toLocaleString()}–${w.effectiveMax.toLocaleString()} kcal</span>
-                    </div>
-                    <div class="text-xs">${quotaText}</div>
-                </div>
+                ${renderPoolRow('พลังงาน (Cal)', w.sumConsumedCal, w.effectiveMaxCal, w.remainingCal, ' kcal', calPct, isCalOver)}
+                ${renderPoolRow('คาร์บ (Carbs)', w.sumConsumedCarbs, w.sumBudgetCarbs, w.remainingCarbs, 'g', carbsPct, isCarbsOver)}
+                ${renderPoolRow('ไขมันรวม (Fat)', w.sumConsumedFat, w.sumBudgetFat, w.remainingFat, 'g', fatPct, isFatOver)}
 
-                <div class="w-full h-2 bg-slate-900 rounded-full overflow-hidden border border-slate-800">
-                    <div class="${isOverMax ? 'bg-rose-500' : 'bg-gradient-to-r from-emerald-400 to-sky-400'} h-full rounded-full transition-all" style="width: ${pct}%"></div>
-                </div>
-
-                <div class="text-[11px] ${isOverMax ? 'text-rose-300' : 'text-slate-400'} leading-relaxed">
-                    ${adviceText}
-                </div>
+                <div class="text-[10px] leading-relaxed pt-0.5">${guideNote}</div>
             </div>
 
             <div class="grid grid-cols-7 gap-1 text-center">
                 ${w.dailyBreakdown.map(item => {
                     const isSelected = item.dateKey === currentDateKey;
-                    const dayOver = item.consumed > (item.max + item.burned);
+                    const dayOver = item.consumedCal > (item.maxCal + item.burned);
                     return `
                         <div class="rounded-xl p-1.5 border ${isSelected ? 'bg-indigo-950/70 border-indigo-400' : 'bg-slate-950/70 border-slate-800/80'}">
                             <div class="text-[10px] font-bold ${isSelected ? 'text-indigo-300' : 'text-slate-400'}">${item.label}</div>
-                            <div class="text-[10px] font-extrabold mt-0.5 ${dayOver ? 'text-rose-400' : 'text-white'}">${item.consumed}</div>
-                            <div class="text-[8px] text-slate-500">/${item.max}</div>
+                            <div class="text-[10px] font-extrabold mt-0.5 ${dayOver ? 'text-rose-400' : 'text-white'}">${item.consumedCal}</div>
+                            <div class="text-[8px] text-slate-400">C:${item.carbs} F:${item.fat}</div>
                         </div>
                     `;
                 }).join('')}
