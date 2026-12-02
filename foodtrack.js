@@ -933,15 +933,6 @@ function toggleMealSourceMode(mode) {
     }
 }
 
-function toggleMealSourceMode(mode) {
-    if (mode === 'seven' || mode === 'history' || mode === 'home') {
-        mealSourceMode = mode;
-    } else {
-        mealSourceMode = 'home';
-    }
-    renderBurnModeCard();
-}
-
 function getPastMealsPool() {
     const map = new Map();
 
@@ -1204,10 +1195,82 @@ function renderBurnModeCard() {
 // ------------------------------------------
 // 6. Daily Macro Ceiling Bars & Nutrition Coach
 // ------------------------------------------
+function setNutrientChartViewMode(mode, event) {
+    if (event) {
+        event.preventDefault();
+        event.stopPropagation();
+    }
+    nutrientChartViewMode = (mode === 'weekly') ? 'weekly' : 'daily';
+    renderDailyMacroChart();
+}
+
+function renderWeeklyCalorieQuotaSection() {
+    const w = getWeeklyCumulativeCalorieSummary(currentDateKey);
+    const isOverMax = w.remainingToMax < 0;
+    const isUnderMin = w.sumConsumed < w.sumMin;
+    const pct = Math.min(100, Math.max(0, Math.round((w.sumConsumed / Math.max(1, w.effectiveMax)) * 100)));
+
+    let statusBadge = `<span class="text-[10px] px-2 py-0.5 rounded-full bg-emerald-950 text-emerald-300 border border-emerald-700/50 font-semibold">อยู่ในกรอบสะสม</span>`;
+    let quotaText = `<span class="text-emerald-400 font-extrabold">โควตาเหลืออีก ${fmtPrecise(w.remainingToMax, 1).toLocaleString()} kcal</span>`;
+    let adviceText = `ช่วง ${w.rangeLabel} (${w.dayCount} วัน) รวมกรอบ ${w.sumMin.toLocaleString()}–${w.sumMax.toLocaleString()} kcal` + (w.sumBurned > 0 ? ` (+เผาผลาญ ${w.sumBurned.toLocaleString()})` : '');
+
+    if (isOverMax) {
+        const overVal = fmtPrecise(Math.abs(w.remainingToMax), 1);
+        statusBadge = `<span class="text-[10px] px-2 py-0.5 rounded-full bg-rose-950 text-rose-300 border border-rose-700/50 font-semibold">เกินกรอบสะสม +${overVal.toLocaleString()}</span>`;
+        quotaText = `<span class="text-rose-400 font-extrabold">เกินโควตาไปแล้ว ${overVal.toLocaleString()} kcal</span>`;
+        adviceText = `ช่วง ${w.rangeLabel} เกินเพดานสะสม (${w.effectiveMax.toLocaleString()} kcal) — ควรคุม/ลดแคลอรีในวันปัจจุบันและวันถัดไปลงเพื่อดึงเฉลี่ยกลับมา`;
+    } else if (isUnderMin) {
+        adviceText += ` • ยังต่ำกว่าขั้นต่ำรวม ${fmtPrecise(w.remainingToMin, 1).toLocaleString()} kcal`;
+    }
+
+    return `
+        <div class="space-y-2.5">
+            <div class="bg-slate-950/90 border ${isOverMax ? 'border-rose-500/40' : 'border-slate-800'} rounded-2xl p-3 space-y-2">
+                <div class="flex items-center justify-between gap-2">
+                    <div class="text-xs font-bold text-white">
+                        สรุปแคลอรีสะสม (${w.rangeLabel} • ${w.dayCount} วัน)
+                    </div>
+                    ${statusBadge}
+                </div>
+
+                <div class="flex items-baseline justify-between gap-2 flex-wrap">
+                    <div class="text-xs text-slate-300">
+                        กินไปแล้ว: <b class="text-white text-sm">${w.sumConsumed.toLocaleString()}</b> / <span class="text-amber-300 font-semibold">${w.sumMin.toLocaleString()}–${w.effectiveMax.toLocaleString()} kcal</span>
+                    </div>
+                    <div class="text-xs">${quotaText}</div>
+                </div>
+
+                <div class="w-full h-2 bg-slate-900 rounded-full overflow-hidden border border-slate-800">
+                    <div class="${isOverMax ? 'bg-rose-500' : 'bg-gradient-to-r from-emerald-400 to-sky-400'} h-full rounded-full transition-all" style="width: ${pct}%"></div>
+                </div>
+
+                <div class="text-[11px] ${isOverMax ? 'text-rose-300' : 'text-slate-400'} leading-relaxed">
+                    ${adviceText}
+                </div>
+            </div>
+
+            <div class="grid grid-cols-7 gap-1 text-center">
+                ${w.dailyBreakdown.map(item => {
+                    const isSelected = item.dateKey === currentDateKey;
+                    const dayOver = item.consumed > (item.max + item.burned);
+                    return `
+                        <div class="rounded-xl p-1.5 border ${isSelected ? 'bg-indigo-950/70 border-indigo-400' : 'bg-slate-950/70 border-slate-800/80'}">
+                            <div class="text-[10px] font-bold ${isSelected ? 'text-indigo-300' : 'text-slate-400'}">${item.label}</div>
+                            <div class="text-[10px] font-extrabold mt-0.5 ${dayOver ? 'text-rose-400' : 'text-white'}">${item.consumed}</div>
+                            <div class="text-[8px] text-slate-500">/${item.max}</div>
+                        </div>
+                    `;
+                }).join('')}
+            </div>
+        </div>
+    `;
+}
+
 function renderDailyMacroChart() {
     const card = document.getElementById('daily-macro-chart-card');
     if (!card) return;
 
+    const isWeekly = nutrientChartViewMode === 'weekly';
     const dayData = getDayData(currentDateKey);
     let totals = { protein: 0, carbs: 0, sugar: 0, fiber: 0, fat: 0, satFat: 0, sodium: 0, potassium: 0, cholesterol: 0 };
     Object.values(dayData.meals || {}).forEach(list => list.forEach(item => {
@@ -1233,44 +1296,70 @@ function renderDailyMacroChart() {
     ];
 
     const overCount = limitItems.filter(i => i.cur > i.max).length;
+    const weeklySummary = getWeeklyCumulativeCalorieSummary(currentDateKey);
+
+    const statusPillHtml = isWeekly
+        ? `<span class="text-[10px] px-2 py-0.5 rounded-full font-semibold ${weeklySummary.remainingToMax < 0 ? 'bg-rose-950 text-rose-300 border border-rose-700/50' : 'bg-sky-950 text-sky-300 border border-sky-700/50'}">${weeklySummary.remainingToMax < 0 ? `เกินสะสม +${fmtPrecise(Math.abs(weeklySummary.remainingToMax), 1)}` : `เหลือ ${fmtPrecise(weeklySummary.remainingToMax, 1)} kcal`}</span>`
+        : `<span class="text-[10px] px-2 py-0.5 rounded-full font-semibold ${overCount > 0 ? 'bg-rose-950 text-rose-300 border border-rose-700/50' : 'bg-emerald-950 text-emerald-300 border border-emerald-700/50'}">${overCount > 0 ? `เกินเกณฑ์ ${overCount} รายการ` : 'ยังไม่เกินเกณฑ์'}</span>`;
+
+    const bodyContentHtml = isWeekly
+        ? renderWeeklyCalorieQuotaSection()
+        : `
+            <div class="space-y-2">
+                ${limitItems.map(item => {
+                    const pct = item.max > 0 ? Math.round((item.cur / item.max) * 100) : 0;
+                    const isOver = item.cur > item.max;
+                    const barColor = isOver ? "bg-rose-500" : (pct >= 80 ? "bg-amber-400" : "bg-sky-400");
+                    return `
+                        <div class="space-y-1">
+                            <div class="flex justify-between items-center text-[11px]">
+                                <span class="text-slate-200 font-medium">${item.label} ${isOver ? `<span class="bg-rose-950 text-rose-300 text-[9px] px-1.5 rounded ml-1">เกิน +${fmtPrecise(item.cur - item.max, item.dec)}${item.unit}</span>` : ''}</span>
+                                <span class="${isOver ? 'text-rose-400 font-bold' : 'text-slate-300'}">${fmtPrecise(item.cur, item.dec)} / ${item.max}${item.unit}</span>
+                            </div>
+                            <div class="w-full h-2 bg-slate-950 rounded-full overflow-hidden border border-slate-800/80">
+                                <div class="${barColor} h-full rounded-full transition-all" style="width: ${Math.min(100, pct)}%"></div>
+                            </div>
+                        </div>
+                    `;
+                }).join('')}
+            </div>
+            <div class="grid grid-cols-3 gap-1.5 pt-2 border-t border-slate-800/80">
+                ${goalItems.map(item => {
+                    const pct = Math.min(100, Math.round((item.cur / item.target) * 100));
+                    return `
+                        <div class="bg-slate-950/70 p-2 rounded-xl border border-slate-800 space-y-1">
+                            <div class="flex justify-between text-[10px]"><span class="text-slate-300">${item.label}</span><span class="text-emerald-400 font-bold">${pct}%</span></div>
+                            <div class="w-full h-1.5 bg-slate-900 rounded-full overflow-hidden"><div class="${item.color} h-full" style="width:${pct}%"></div></div>
+                            <div class="text-[9px] text-slate-400 text-right">${fmtPrecise(item.cur, item.dec)}/${item.target}${item.unit}</div>
+                        </div>
+                    `;
+                }).join('')}
+            </div>
+        `;
 
     card.innerHTML = `
-        <details>
-            <summary class="flex justify-between items-center cursor-pointer select-none">
-                <span class="text-xs font-bold text-white flex items-center gap-1.5"><i class="fa-solid fa-bars-progress text-indigo-400"></i> กราฟเช็กเพดานสารอาหารวันนี้</span>
-                <span class="text-[10px] px-2 py-0.5 rounded-full font-semibold ${overCount > 0 ? 'bg-rose-950 text-rose-300 border border-rose-700/50' : 'bg-emerald-950 text-emerald-300 border border-emerald-700/50'}">${overCount > 0 ? `เกินเกณฑ์ ${overCount} รายการ` : 'ยังไม่เกินเกณฑ์'}</span>
+        <details open>
+            <summary class="flex justify-between items-center gap-2 cursor-pointer select-none list-none">
+                <span class="text-xs font-bold text-white flex items-center gap-1.5">
+                    <i class="fa-solid fa-bars-progress text-indigo-400"></i>
+                    ${isWeekly ? 'สรุปแคลอรีสะสมรายสัปดาห์' : 'กราฟเช็กเพดานสารอาหารวันนี้'}
+                </span>
+                <div class="flex items-center gap-1.5 shrink-0" onclick="event.stopPropagation()">
+                    <div class="flex bg-slate-950 p-0.5 rounded-lg border border-slate-800 text-[10px]">
+                        <button type="button" onclick="setNutrientChartViewMode('daily', event)"
+                            class="px-2 py-0.5 rounded-md font-semibold transition ${!isWeekly ? 'bg-indigo-600 text-white' : 'text-slate-400 hover:text-white'}">
+                            รายวัน
+                        </button>
+                        <button type="button" onclick="setNutrientChartViewMode('weekly', event)"
+                            class="px-2 py-0.5 rounded-md font-semibold transition ${isWeekly ? 'bg-amber-500 text-slate-950 font-bold' : 'text-slate-400 hover:text-white'}">
+                            รายสัปดาห์
+                        </button>
+                    </div>
+                    ${statusPillHtml}
+                </div>
             </summary>
             <div class="pt-3 space-y-3">
-                <div class="space-y-2">
-                    ${limitItems.map(item => {
-                        const pct = item.max > 0 ? Math.round((item.cur / item.max) * 100) : 0;
-                        const isOver = item.cur > item.max;
-                        const barColor = isOver ? "bg-rose-500" : (pct >= 80 ? "bg-amber-400" : "bg-sky-400");
-                        return `
-                            <div class="space-y-1">
-                                <div class="flex justify-between items-center text-[11px]">
-                                    <span class="text-slate-200 font-medium">${item.label} ${isOver ? `<span class="bg-rose-950 text-rose-300 text-[9px] px-1.5 rounded ml-1">เกิน +${fmtPrecise(item.cur - item.max, item.dec)}${item.unit}</span>` : ''}</span>
-                                    <span class="${isOver ? 'text-rose-400 font-bold' : 'text-slate-300'}">${fmtPrecise(item.cur, item.dec)} / ${item.max}${item.unit}</span>
-                                </div>
-                                <div class="w-full h-2 bg-slate-950 rounded-full overflow-hidden border border-slate-800/80">
-                                    <div class="${barColor} h-full rounded-full transition-all" style="width: ${Math.min(100, pct)}%"></div>
-                                </div>
-                            </div>
-                        `;
-                    }).join('')}
-                </div>
-                <div class="grid grid-cols-3 gap-1.5 pt-2 border-t border-slate-800/80">
-                    ${goalItems.map(item => {
-                        const pct = Math.min(100, Math.round((item.cur / item.target) * 100));
-                        return `
-                            <div class="bg-slate-950/70 p-2 rounded-xl border border-slate-800 space-y-1">
-                                <div class="flex justify-between text-[10px]"><span class="text-slate-300">${item.label}</span><span class="text-emerald-400 font-bold">${pct}%</span></div>
-                                <div class="w-full h-1.5 bg-slate-900 rounded-full overflow-hidden"><div class="${item.color} h-full" style="width:${pct}%"></div></div>
-                                <div class="text-[9px] text-slate-400 text-right">${fmtPrecise(item.cur, item.dec)}/${item.target}${item.unit}</div>
-                            </div>
-                        `;
-                    }).join('')}
-                </div>
+                ${bodyContentHtml}
             </div>
         </details>
     `;
