@@ -1533,7 +1533,9 @@ function getWeeklyCumulativeCalorieSummary(dateKey) {
     const remainingToMin = fmtPrecise(sumMin - sumConsumed, 1);
 
     return {
-        rangeLabel: dayCount === 1 ? dayBreakdown[0].label : `${dayBreakdown[0].label}–${dayBreakdown[dayCount - 1].label}`,
+        rangeLabel: dayCount === 1
+            ? dailyBreakdown[0].label
+            : `${dailyBreakdown[0].label}–${dailyBreakdown[dayCount - 1].label}`,
         dayCount,
         sumMin: fmtPrecise(sumMin, 0),
         sumMax: fmtPrecise(sumMax, 0),
