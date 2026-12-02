@@ -1195,8 +1195,6 @@ function renderBurnModeCard() {
 // ------------------------------------------
 // 6. Daily Macro Ceiling Bars & Nutrition Coach
 // ------------------------------------------
-let nutrientChartViewMode = 'daily'; // 'daily' | 'weekly'
-
 function getSundayToSelectedDateKeys(dateKey) {
     const [y, m, d] = dateKey.split('-').map(Number);
     const selectedDate = new Date(y, m - 1, d);
