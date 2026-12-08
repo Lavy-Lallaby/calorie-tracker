@@ -1437,13 +1437,13 @@ function renderDailyMacroChart() {
         `;
 
     card.innerHTML = `
-        <details open>
-            <summary class="flex justify-between items-center gap-2 cursor-pointer select-none list-none">
-                <span class="text-xs font-bold text-white flex items-center gap-1.5">
+        <details open class="space-y-3">
+            <div class="flex justify-between items-center gap-2">
+                <summary class="text-xs font-bold text-white flex items-center gap-1.5 cursor-pointer select-none">
                     <i class="fa-solid fa-bars-progress text-indigo-400"></i>
                     ${isWeekly ? 'สรุปแคลอรีสะสมรายสัปดาห์' : 'กราฟเช็กเพดานสารอาหารวันนี้'}
-                </span>
-                <div class="flex items-center gap-1.5 shrink-0" onclick="event.stopPropagation()">
+                </summary>
+                <div class="flex items-center gap-1.5 shrink-0">
                     <div class="flex bg-slate-950 p-0.5 rounded-lg border border-slate-800 text-[10px]">
                         <button type="button" onclick="setNutrientChartViewMode('daily', event)"
                             class="px-2 py-0.5 rounded-md font-semibold transition ${!isWeekly ? 'bg-indigo-600 text-white' : 'text-slate-400 hover:text-white'}">
@@ -1456,8 +1456,8 @@ function renderDailyMacroChart() {
                     </div>
                     ${statusPillHtml}
                 </div>
-            </summary>
-            <div class="pt-3 space-y-3">
+            </div>
+            <div class="space-y-3">
                 ${bodyContentHtml}
             </div>
         </details>
