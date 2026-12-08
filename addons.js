@@ -58,6 +58,7 @@ function renderAddonsPage() {
     renderRecipeBookCard();
     ensureDefaultRecipesLoaded();
     renderWheyBoosterCard();
+    renderFiberBoosterCard();
     renderOutdoorTripCard();
     renderDinnerTetrisCard();
     renderPantryCard();
