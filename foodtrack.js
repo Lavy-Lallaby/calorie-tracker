@@ -1305,10 +1305,6 @@ function renderWeeklyCalorieQuotaSection() {
         `;
     };
 
-    const guideNote = hasAnyOver
-        ? `<span class="text-rose-300">มีบางโควตาทั้งสัปดาห์ (อา.–ส.) เกินงบแล้ว — ควรเกลี่ยลดแคลอรี/คาร์บ/ไขมันในวันที่เหลือของสัปดาห์</span>`
-        : `<span class="text-slate-400">งบทั้งสัปดาห์ (อา.–ส.) รวมกรอบแคล ${w.sumMinCal.toLocaleString()}–${w.effectiveMaxCal.toLocaleString()} kcal${w.sumBurned > 0 ? ` (+เผาผลาญ ${w.sumBurned.toLocaleString()})` : ''} • สามารถดึงโควต้าข้ามวันในสัปดาห์นี้ได้ตามแผน</span>`;
-
     return `
         <div class="space-y-2.5">
             <div class="bg-slate-950/90 border ${hasAnyOver ? 'border-rose-500/40' : 'border-slate-800'} rounded-2xl p-3 space-y-2.5">
@@ -1322,8 +1318,6 @@ function renderWeeklyCalorieQuotaSection() {
                 ${renderPoolRow('พลังงาน (Cal)', w.sumConsumedCal, w.effectiveMaxCal, w.remainingCal, ' kcal', calPct, isCalOver)}
                 ${renderPoolRow('คาร์บ (Carbs)', w.sumConsumedCarbs, w.sumBudgetCarbs, w.remainingCarbs, 'g', carbsPct, isCarbsOver)}
                 ${renderPoolRow('ไขมันรวม (Fat)', w.sumConsumedFat, w.sumBudgetFat, w.remainingFat, 'g', fatPct, isFatOver)}
-
-                <div class="text-[10px] leading-relaxed pt-0.5">${guideNote}</div>
             </div>
 
             <div class="grid grid-cols-7 gap-1 text-center">
