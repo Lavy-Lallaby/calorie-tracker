@@ -1,4 +1,4 @@
-const CACHE_NAME = 'fittracker-cache-v23';
+const CACHE_NAME = 'fittracker-cache-v24';
 
 const urlsToCache = [
   './',
