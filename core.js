@@ -1500,42 +1500,75 @@ function getWeeklyBudgetPoolSummary(dateKey) {
     const keys = getFullWeekDateKeys(dateKey);
 
     const baseCarbsDaily = Number(userGoals.carbsMax) || 150;
+    const baseSugarDaily = Number(userGoals.sugarMax) || 24;
     const baseFatDaily = Number(userGoals.fatMax) || 50;
+    const baseSatFatDaily = 16;
+    const baseSodiumDaily = Number(userGoals.sodiumMax) || 2000;
+    const baseCholDaily = 300;
+    const baseProtDaily = Number(userGoals.proteinMin) || 96;
+    const baseFiberDaily = 25;
+    const basePotDaily = 3500;
 
     let sumMinCal = 0, sumMaxCal = 0, sumBurned = 0, sumConsumedCal = 0;
     let sumBudgetCarbs = 0, sumConsumedCarbs = 0;
+    let sumBudgetSugar = 0, sumConsumedSugar = 0;
     let sumBudgetFat = 0, sumConsumedFat = 0;
+    let sumBudgetSatFat = 0, sumConsumedSatFat = 0;
+    let sumBudgetSodium = 0, sumConsumedSodium = 0;
+    let sumBudgetChol = 0, sumConsumedChol = 0;
+    let sumTargetProt = 0, sumConsumedProt = 0;
+    let sumTargetFiber = 0, sumConsumedFiber = 0;
+    let sumTargetPot = 0, sumConsumedPot = 0;
 
     const dailyBreakdown = keys.map((k, idx) => {
         const g = getDayCalorieGoals(k);
         const dObj = allMealsHistory[k];
         const ov = getDayNutritionOverride(k);
 
-        let cal = 0, carbs = 0, fat = 0;
+        let cal = 0, carbs = 0, sugar = 0, fat = 0, satFat = 0, sodium = 0, chol = 0, prot = 0, fiber = 0, pot = 0;
         if (dObj && dObj.meals) {
             Object.values(dObj.meals).forEach(list => {
                 (list || []).forEach(item => {
                     cal += Number(item.calories || 0);
                     carbs += Number(item.carbs || 0);
+                    sugar += Number(item.sugar || 0);
                     fat += Number(item.fat || 0);
+                    satFat += Number(item.satFat || 0);
+                    sodium += Number(item.sodium || 0);
+                    chol += Number(item.cholesterol || 0);
+                    prot += Number(item.protein || 0);
+                    fiber += Number(item.fiber || 0);
+                    pot += Number(item.potassium || 0);
                 });
             });
         }
 
         const burn = dObj ? getTotalBurned(dObj).totalBurn : 0;
         const dayCarbsMax = Number(ov?.carbsMax ?? baseCarbsDaily);
+        const daySugarMax = Number(ov?.sugarMax ?? baseSugarDaily);
         const dayFatMax = Number(ov?.fatMax ?? baseFatDaily);
+        const daySatFatMax = baseSatFatDaily;
+        const daySodiumMax = Number(ov?.sodiumMax ?? baseSodiumDaily);
+        const dayCholMax = baseCholDaily;
+        const dayProtTarget = Number(ov?.proteinMin ?? baseProtDaily);
+        const dayFiberTarget = baseFiberDaily;
+        const dayPotTarget = basePotDaily;
 
         sumMinCal += Number(g.min || 0);
         sumMaxCal += Number(g.max || 0);
         sumBurned += burn;
         sumConsumedCal += cal;
 
-        sumBudgetCarbs += dayCarbsMax;
-        sumConsumedCarbs += carbs;
+        sumBudgetCarbs += dayCarbsMax; sumConsumedCarbs += carbs;
+        sumBudgetSugar += daySugarMax; sumConsumedSugar += sugar;
+        sumBudgetFat += dayFatMax; sumConsumedFat += fat;
+        sumBudgetSatFat += daySatFatMax; sumConsumedSatFat += satFat;
+        sumBudgetSodium += daySodiumMax; sumConsumedSodium += sodium;
+        sumBudgetChol += dayCholMax; sumConsumedChol += chol;
 
-        sumBudgetFat += dayFatMax;
-        sumConsumedFat += fat;
+        sumTargetProt += dayProtTarget; sumConsumedProt += prot;
+        sumTargetFiber += dayFiberTarget; sumConsumedFiber += fiber;
+        sumTargetPot += dayPotTarget; sumConsumedPot += pot;
 
         return {
             dateKey: k,
@@ -1545,14 +1578,13 @@ function getWeeklyBudgetPoolSummary(dateKey) {
             consumedCal: fmtPrecise(cal, 1),
             burned: burn,
             carbs: fmtPrecise(carbs, 1),
-            fat: fmtPrecise(fat, 1)
+            fat: fmtPrecise(fat, 1),
+            prot: fmtPrecise(prot, 1)
         };
     });
 
     const effectiveMaxCal = fmtPrecise(sumMaxCal + sumBurned, 1);
     const remainingCal = fmtPrecise(effectiveMaxCal - sumConsumedCal, 1);
-    const remainingCarbs = fmtPrecise(sumBudgetCarbs - sumConsumedCarbs, 1);
-    const remainingFat = fmtPrecise(sumBudgetFat - sumConsumedFat, 1);
 
     return {
         rangeLabel: 'อา.–ส.',
@@ -1562,12 +1594,36 @@ function getWeeklyBudgetPoolSummary(dateKey) {
         sumBurned: fmtPrecise(sumBurned, 1),
         sumConsumedCal: fmtPrecise(sumConsumedCal, 1),
         remainingCal,
-        sumBudgetCarbs: fmtPrecise(sumBudgetCarbs, 1),
-        sumConsumedCarbs: fmtPrecise(sumConsumedCarbs, 1),
-        remainingCarbs,
-        sumBudgetFat: fmtPrecise(sumBudgetFat, 1),
-        sumConsumedFat: fmtPrecise(sumConsumedFat, 1),
-        remainingFat,
+
+        sumBudgetCarbs: fmtPrecise(sumBudgetCarbs, 2),
+        sumConsumedCarbs: fmtPrecise(sumConsumedCarbs, 2),
+        remainingCarbs: fmtPrecise(sumBudgetCarbs - sumConsumedCarbs, 2),
+
+        sumBudgetSugar: fmtPrecise(sumBudgetSugar, 2),
+        sumConsumedSugar: fmtPrecise(sumConsumedSugar, 2),
+
+        sumBudgetFat: fmtPrecise(sumBudgetFat, 2),
+        sumConsumedFat: fmtPrecise(sumConsumedFat, 2),
+        remainingFat: fmtPrecise(sumBudgetFat - sumConsumedFat, 2),
+
+        sumBudgetSatFat: fmtPrecise(sumBudgetSatFat, 2),
+        sumConsumedSatFat: fmtPrecise(sumConsumedSatFat, 2),
+
+        sumBudgetSodium: fmtPrecise(sumBudgetSodium, 1),
+        sumConsumedSodium: fmtPrecise(sumConsumedSodium, 1),
+
+        sumBudgetChol: fmtPrecise(sumBudgetChol, 1),
+        sumConsumedChol: fmtPrecise(sumConsumedChol, 1),
+
+        sumTargetProt: fmtPrecise(sumTargetProt, 2),
+        sumConsumedProt: fmtPrecise(sumConsumedProt, 2),
+
+        sumTargetFiber: fmtPrecise(sumTargetFiber, 2),
+        sumConsumedFiber: fmtPrecise(sumConsumedFiber, 2),
+
+        sumTargetPot: fmtPrecise(sumTargetPot, 1),
+        sumConsumedPot: fmtPrecise(sumConsumedPot, 1),
+
         dailyBreakdown
     };
 }
