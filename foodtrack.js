@@ -1277,58 +1277,80 @@ function setNutrientChartViewMode(mode, event) {
 
 function renderWeeklyCalorieQuotaSection() {
     const w = getWeeklyBudgetPoolSummary(currentDateKey);
-    const isCalOver = w.remainingCal < 0;
-    const isCarbsOver = w.remainingCarbs < 0;
-    const isFatOver = w.remainingFat < 0;
-    const hasAnyOver = isCalOver || isCarbsOver || isFatOver;
 
-    const calPct = Math.min(100, Math.max(0, Math.round((w.sumConsumedCal / Math.max(1, w.effectiveMaxCal)) * 100)));
-    const carbsPct = Math.min(100, Math.max(0, Math.round((w.sumConsumedCarbs / Math.max(1, w.sumBudgetCarbs)) * 100)));
-    const fatPct = Math.min(100, Math.max(0, Math.round((w.sumConsumedFat / Math.max(1, w.sumBudgetFat)) * 100)));
+    const limitItems = [
+        { label: "คาร์บ", cur: w.sumConsumedCarbs, max: w.sumBudgetCarbs, unit: "g", dec: 2 },
+        { label: "น้ำตาล", cur: w.sumConsumedSugar, max: w.sumBudgetSugar, unit: "g", dec: 2 },
+        { label: "ไขมันรวม", cur: w.sumConsumedFat, max: w.sumBudgetFat, unit: "g", dec: 2 },
+        { label: "ไขมันอิ่มตัว", cur: w.sumConsumedSatFat, max: w.sumBudgetSatFat, unit: "g", dec: 2 },
+        { label: "โซเดียม", cur: w.sumConsumedSodium, max: w.sumBudgetSodium, unit: "mg", dec: 1 },
+        { label: "คอเลสเตอรอล", cur: w.sumConsumedChol, max: w.sumBudgetChol, unit: "mg", dec: 1 }
+    ];
 
-    const renderPoolRow = (title, used, budget, rem, unit, pct, isOver) => {
-        const remText = isOver
-            ? `<span class="text-rose-400 font-bold">เกิน ${fmtPrecise(Math.abs(rem), 1).toLocaleString()}${unit}</span>`
-            : `<span class="text-emerald-400 font-bold">เหลือ ${fmtPrecise(rem, 1).toLocaleString()}${unit}</span>`;
-        const barColor = isOver ? 'bg-rose-500' : (pct >= 85 ? 'bg-amber-400' : 'bg-sky-400');
-
-        return `
-            <div class="space-y-1">
-                <div class="flex items-center justify-between gap-2 text-[11px]">
-                    <span class="text-slate-200 font-semibold">${title}</span>
-                    <span class="text-slate-300">${used.toLocaleString()} / <b class="text-amber-300">${budget.toLocaleString()}${unit}</b> • ${remText}</span>
-                </div>
-                <div class="w-full h-1.5 bg-slate-900 rounded-full overflow-hidden border border-slate-800">
-                    <div class="${barColor} h-full rounded-full transition-all" style="width: ${pct}%"></div>
-                </div>
-            </div>
-        `;
-    };
+    const goalItems = [
+        { label: "โปรตีน", cur: w.sumConsumedProt, target: w.sumTargetProt, unit: "g", dec: 1 },
+        { label: "ไฟเบอร์", cur: w.sumConsumedFiber, target: w.sumTargetFiber, unit: "g", dec: 1 },
+        { label: "โพแทสเซียม", cur: w.sumConsumedPot, target: w.sumTargetPot, unit: "mg", dec: 0 }
+    ];
 
     return `
-        <div class="space-y-2.5">
-            <div class="bg-slate-950/90 border ${hasAnyOver ? 'border-rose-500/40' : 'border-slate-800'} rounded-2xl p-3 space-y-2.5">
-                <div class="flex items-center justify-between gap-2">
-                    <div class="text-xs font-bold text-white">โควต้ารวมทั้งสัปดาห์ (${w.rangeLabel})</div>
-                    <span class="text-[10px] px-2 py-0.5 rounded-full font-semibold ${hasAnyOver ? 'bg-rose-950 text-rose-300 border border-rose-700/50' : 'bg-emerald-950 text-emerald-300 border border-emerald-700/50'}">
-                        ${hasAnyOver ? 'เกินโควตารวม' : 'อยู่ในงบทั้งสัปดาห์'}
-                    </span>
-                </div>
-
-                ${renderPoolRow('พลังงาน (Cal)', w.sumConsumedCal, w.effectiveMaxCal, w.remainingCal, ' kcal', calPct, isCalOver)}
-                ${renderPoolRow('คาร์บ (Carbs)', w.sumConsumedCarbs, w.sumBudgetCarbs, w.remainingCarbs, 'g', carbsPct, isCarbsOver)}
-                ${renderPoolRow('ไขมันรวม (Fat)', w.sumConsumedFat, w.sumBudgetFat, w.remainingFat, 'g', fatPct, isFatOver)}
+        <div class="space-y-3">
+            <div class="flex items-center justify-between text-[11px] text-slate-400 px-0.5">
+                <span>รวมทั้งสัปดาห์ (${w.rangeLabel}) • แคลอรี <b class="text-white">${w.sumConsumedCal}</b> / ${w.effectiveMaxCal} kcal</span>
+                <span class="${w.remainingCal < 0 ? 'text-rose-400 font-bold' : 'text-emerald-400 font-semibold'}">
+                    ${w.remainingCal < 0 ? `เกิน +${fmtPrecise(Math.abs(w.remainingCal), 1)}` : `เหลือ ${w.remainingCal}`} kcal
+                </span>
             </div>
 
-            <div class="grid grid-cols-7 gap-1 text-center">
-                ${w.dailyBreakdown.map(item => {
-                    const isSelected = item.dateKey === currentDateKey;
-                    const dayOver = item.consumedCal > (item.maxCal + item.burned);
+            <div class="space-y-2">
+                ${limitItems.map(item => {
+                    const pct = item.max > 0 ? Math.round((item.cur / item.max) * 100) : 0;
+                    const isOver = item.cur > item.max;
+                    const barColor = getCeilingBarColor(pct, isOver);
+                    return `
+                        <div class="space-y-1">
+                            <div class="flex justify-between items-center text-[11px]">
+                                <span class="text-slate-200 font-medium">${item.label} ${isOver ? `<span class="bg-rose-950 text-rose-300 text-[9px] px-1.5 rounded ml-1">เกิน +${fmtPrecise(item.cur - item.max, item.dec)}${item.unit}</span>` : ''}</span>
+                                <span class="${isOver ? 'text-rose-400 font-bold' : 'text-slate-300'}">${fmtPrecise(item.cur, item.dec)} / ${item.max}${item.unit}</span>
+                            </div>
+                            <div class="w-full h-2 bg-slate-950 rounded-full overflow-hidden border border-slate-800/80">
+                                <div class="${barColor} h-full rounded-full transition-all" style="width: ${Math.min(100, pct)}%"></div>
+                            </div>
+                        </div>
+                    `;
+                }).join('')}
+            </div>
+
+            <div class="grid grid-cols-3 gap-1.5 pt-2 border-t border-slate-800/80">
+                ${goalItems.map(item => {
+                    const rawPct = item.target > 0 ? Math.round((item.cur / item.target) * 100) : 0;
+                    const widthPct = Math.min(100, Math.max(0, rawPct));
+                    const barColor = getGoalFillBarColor(rawPct);
+                    const pctTextClass = getGoalFillTextColor(rawPct);
+                    return `
+                        <div class="bg-slate-950/70 p-2 rounded-xl border border-slate-800 space-y-1">
+                            <div class="flex justify-between text-[10px]">
+                                <span class="text-slate-300">${item.label}</span>
+                                <span class="${pctTextClass}">${rawPct}%</span>
+                            </div>
+                            <div class="w-full h-1.5 bg-slate-900 rounded-full overflow-hidden">
+                                <div class="${barColor} h-full transition-all" style="width:${widthPct}%"></div>
+                            </div>
+                            <div class="text-[9px] text-slate-400 text-right">${fmtPrecise(item.cur, item.dec)}/${item.target}${item.unit}</div>
+                        </div>
+                    `;
+                }).join('')}
+            </div>
+
+            <div class="grid grid-cols-7 gap-1 text-center pt-1">
+                ${w.dailyBreakdown.map(dItem => {
+                    const isSelected = dItem.dateKey === currentDateKey;
+                    const dayOver = dItem.consumedCal > (dItem.maxCal + dItem.burned);
                     return `
                         <div class="rounded-xl p-1.5 border ${isSelected ? 'bg-indigo-950/70 border-indigo-400' : 'bg-slate-950/70 border-slate-800/80'}">
-                            <div class="text-[10px] font-bold ${isSelected ? 'text-indigo-300' : 'text-slate-400'}">${item.label}</div>
-                            <div class="text-[10px] font-extrabold mt-0.5 ${dayOver ? 'text-rose-400' : 'text-white'}">${item.consumedCal}</div>
-                            <div class="text-[8px] text-slate-400">C:${item.carbs} F:${item.fat}</div>
+                            <div class="text-[10px] font-bold ${isSelected ? 'text-indigo-300' : 'text-slate-400'}">${dItem.label}</div>
+                            <div class="text-[10px] font-extrabold mt-0.5 ${dayOver ? 'text-rose-400' : 'text-white'}">${dItem.consumedCal}</div>
+                            <div class="text-[8px] text-slate-400">P:${dItem.prot} C:${dItem.carbs}</div>
                         </div>
                     `;
                 }).join('')}
