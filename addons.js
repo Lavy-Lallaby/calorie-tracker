@@ -1076,3 +1076,297 @@ function renderRecipeBookCard() {
         </div>
     `;
 }
+
+window.savedFiberSources = JSON.parse(localStorage.getItem('fitTracker_fiber_sources') || 'null') || [
+    {
+        id: 'fb_chia_10g',
+        name: 'เม็ดเจียแห้ง (1 ช้อนโต๊ะ ~10g)',
+        servingGrams: 10,
+        fiber: 3.44,
+        calories: 48.6,
+        protein: 1.65,
+        carbs: 4.21,
+        sugar: 0,
+        fat: 3.07,
+        sodium: 2,
+        waterMl: 120
+    },
+    {
+        id: 'fb_psyllium_5g',
+        name: 'ไซเลียมฮัสก์ผง (1 ช้อนชา ~5g)',
+        servingGrams: 5,
+        fiber: 4.0,
+        calories: 10,
+        protein: 0,
+        carbs: 4.2,
+        sugar: 0,
+        fat: 0,
+        sodium: 5,
+        waterMl: 200
+    }
+];
+
+let selectedFiberId = localStorage.getItem('fitTracker_selected_fiber') || window.savedFiberSources[0]?.id || '';
+let isAddingFiberFormOpen = false;
+
+function getRemainingFiberToday() {
+    const dayData = getDayData(currentDateKey);
+    let usedFiber = 0;
+    Object.values(dayData.meals || {}).forEach(list => {
+        (list || []).forEach(i => { usedFiber += Number(i.fiber || 0); });
+    });
+    const targetFiber = Number(userGoals.fiberMin) || 25;
+    return Math.max(0, fmtPrecise(targetFiber - usedFiber, 1));
+}
+
+function selectFiberSource(id) {
+    selectedFiberId = id;
+    localStorage.setItem('fitTracker_selected_fiber', selectedFiberId);
+    renderFiberBoosterCard();
+}
+
+function toggleAddFiberForm() {
+    isAddingFiberFormOpen = !isAddingFiberFormOpen;
+    renderFiberBoosterCard();
+}
+
+function fillMissingFiberToBooster() {
+    const rem = getRemainingFiberToday();
+    const input = document.getElementById('fiber-target-grams');
+    if (input) {
+        input.value = rem > 0 ? rem : 5;
+        calcFiberBooster();
+    }
+}
+
+function saveNewFiberSource() {
+    const name = (document.getElementById('new-fb-name')?.value || '').trim();
+    const servingGrams = Math.max(1, parseFloat(document.getElementById('new-fb-grams')?.value) || 10);
+    const fiber = Math.max(0.1, parseFloat(document.getElementById('new-fb-fiber')?.value) || 3.4);
+    const calories = Math.max(0, parseFloat(document.getElementById('new-fb-cal')?.value) || 0);
+    const protein = Math.max(0, parseFloat(document.getElementById('new-fb-prot')?.value) || 0);
+    const carbs = Math.max(0, parseFloat(document.getElementById('new-fb-carbs')?.value) || 0);
+    const sugar = Math.max(0, parseFloat(document.getElementById('new-fb-sugar')?.value) || 0);
+    const fat = Math.max(0, parseFloat(document.getElementById('new-fb-fat')?.value) || 0);
+    const waterMl = Math.max(30, parseFloat(document.getElementById('new-fb-water')?.value) || 150);
+
+    if (!name) {
+        alert('กรุณาใส่ชื่อแหล่งไฟเบอร์ก่อนบันทึกครับ');
+        return;
+    }
+
+    const newItem = {
+        id: 'fb_' + Date.now(),
+        name,
+        servingGrams,
+        fiber,
+        calories,
+        protein,
+        carbs,
+        sugar,
+        fat,
+        sodium: 0,
+        waterMl
+    };
+
+    window.savedFiberSources.unshift(newItem);
+    selectedFiberId = newItem.id;
+    isAddingFiberFormOpen = false;
+    localStorage.setItem('fitTracker_fiber_sources', JSON.stringify(window.savedFiberSources));
+    localStorage.setItem('fitTracker_selected_fiber', selectedFiberId);
+    renderFiberBoosterCard();
+}
+
+function calcFiberBooster() {
+    const src = window.savedFiberSources.find(f => f.id === selectedFiberId) || window.savedFiberSources[0];
+    const targetFiber = parseFloat(document.getElementById('fiber-target-grams')?.value);
+    const resultEl = document.getElementById('fiber-calc-result');
+    if (!src || !resultEl) return;
+
+    if (!targetFiber || targetFiber <= 0) {
+        resultEl.innerHTML = `<div class="text-center text-slate-400 py-1">ระบุปริมาณไฟเบอร์ที่ต้องการ หรือกดปุ่ม <b>"ดึงไฟเบอร์ที่ขาดวันนี้"</b> ด้านบน</div>`;
+        return;
+    }
+
+    const units = fmtPrecise(targetFiber / src.fiber, 2);
+    const grams = fmtPrecise(units * src.servingGrams, 1);
+    const water = Math.round(units * (src.waterMl || 150));
+    const cal = fmtPrecise(units * (src.calories || 0), 1);
+    const fat = fmtPrecise(units * (src.fat || 0), 1);
+    const sugar = fmtPrecise(units * (src.sugar || 0), 1);
+
+    resultEl.innerHTML = `
+        <div class="space-y-2.5">
+            <div class="grid grid-cols-3 gap-1.5 text-center">
+                <div class="bg-lime-950/60 border border-lime-500/40 rounded-xl p-2">
+                    <span class="text-[10px] text-lime-300 block">ปริมาณตัก</span>
+                    <b class="text-base text-white">${units}</b>
+                    <span class="text-[10px] text-lime-200 block">หน่วยเสิร์ฟ</span>
+                </div>
+                <div class="bg-slate-900 border border-slate-700 rounded-xl p-2">
+                    <span class="text-[10px] text-slate-400 block">ชั่งน้ำหนักแห้ง</span>
+                    <b class="text-base text-lime-400">${grams}</b>
+                    <span class="text-[10px] text-slate-300 block">กรัม (g)</span>
+                </div>
+                <div class="bg-slate-900 border border-slate-700 rounded-xl p-2">
+                    <span class="text-[10px] text-slate-400 block">ดื่มน้ำคู่ด้วย</span>
+                    <b class="text-base text-sky-400">${water}</b>
+                    <span class="text-[10px] text-slate-300 block">ml</span>
+                </div>
+            </div>
+
+            <div class="flex flex-wrap items-center justify-between gap-1 text-[11px] bg-slate-900/90 px-2.5 py-1.5 rounded-xl border border-slate-800 text-slate-300">
+                <span>ได้รับ: <b class="text-lime-400">ไฟเบอร์ ${fmtPrecise(targetFiber, 1)}g</b></span>
+                <span>พลังงาน <b class="text-white">${cal} kcal</b></span>
+                <span>น้ำตาล ${sugar}g • F ${fat}g</span>
+            </div>
+
+            <div class="flex items-center gap-2 pt-0.5">
+                <select id="fiber-target-meal" class="bg-slate-900 border border-slate-700 rounded-xl px-2.5 py-2 text-xs text-white font-semibold focus:outline-none">
+                    <option value="มื้อเย็น">ลงมื้อเย็น</option>
+                    <option value="ของว่าง">ลงของว่าง</option>
+                    <option value="มื้อเที่ยง">ลงมื้อเที่ยง</option>
+                    <option value="มื้อเช้า">ลงมื้อเช้า</option>
+                </select>
+                <button type="button" onclick="confirmSendFiberToNutrition()"
+                    class="flex-1 bg-gradient-to-r from-lime-600 to-emerald-600 hover:from-lime-500 hover:to-emerald-500 text-slate-950 text-xs font-extrabold py-2 px-3 rounded-xl shadow-md shadow-lime-500/20">
+                    ✅ ยืนยัน & ส่งไปหน้าสารอาหาร
+                </button>
+            </div>
+        </div>
+    `;
+}
+
+function confirmSendFiberToNutrition() {
+    const src = window.savedFiberSources.find(f => f.id === selectedFiberId) || window.savedFiberSources[0];
+    const targetFiber = parseFloat(document.getElementById('fiber-target-grams')?.value);
+    const mealName = document.getElementById('fiber-target-meal')?.value || 'มื้อเย็น';
+    if (!src || !targetFiber || targetFiber <= 0) return;
+
+    const units = fmtPrecise(targetFiber / src.fiber, 2);
+    const grams = fmtPrecise(units * src.servingGrams, 1);
+    const dayData = getDayData(currentDateKey);
+    if (!dayData.meals[mealName]) dayData.meals[mealName] = [];
+
+    dayData.meals[mealName].push({
+        name: `🌾 ${src.name} (${units} หน่วย / ${grams}g)`,
+        qty: 1,
+        photo: null,
+        calories: fmtPrecise(units * (src.calories || 0), 1),
+        protein: fmtPrecise(units * (src.protein || 0), 2),
+        carbs: fmtPrecise(units * (src.carbs || 0), 2),
+        sugar: fmtPrecise(units * (src.sugar || 0), 2),
+        fiber: fmtPrecise(targetFiber, 2),
+        fat: fmtPrecise(units * (src.fat || 0), 2),
+        satFat: 0,
+        transFat: 0,
+        sodium: fmtPrecise(units * (src.sodium || 0), 1),
+        potassium: 0,
+        cholesterol: 0
+    });
+
+    saveAddonsAndSync();
+    renderFiberBoosterCard();
+    alert(`บันทึก "${src.name}" (ไฟเบอร์ +${fmtPrecise(targetFiber, 1)}g) เข้า "${mealName}" เรียบร้อย!`);
+    if (typeof loadPageModule === 'function') loadPageModule('foodtrack');
+}
+
+function renderFiberBoosterCard() {
+    const card = document.getElementById('addon-fiber-card');
+    if (!card) return;
+
+    const src = window.savedFiberSources.find(f => f.id === selectedFiberId) || window.savedFiberSources[0];
+    const remFiber = getRemainingFiberToday();
+
+    card.innerHTML = `
+        <div class="flex items-center justify-between gap-2">
+            <div>
+                <h3 class="text-sm font-bold text-white flex items-center gap-1.5">
+                    <i class="fa-solid fa-seedling text-lime-400"></i> ตัวคำนวณเติมไฟเบอร์เสริม
+                </h3>
+                <span class="text-[10px] text-slate-400">คำนวณปริมาณตัก/กรัม/น้ำ สำหรับเติมไฟเบอร์ให้ครบเป้า</span>
+            </div>
+            <button type="button" onclick="toggleAddFiberForm()"
+                class="text-[11px] bg-lime-500/20 hover:bg-lime-500/30 border border-lime-400/40 text-lime-200 font-bold px-2.5 py-1.5 rounded-xl shrink-0">
+                ${isAddingFiberFormOpen ? '✕ ปิดฟอร์ม' : '+ เพิ่มแหล่งไฟเบอร์'}
+            </button>
+        </div>
+
+        ${isAddingFiberFormOpen ? `
+            <div class="bg-slate-950 border border-lime-500/40 rounded-2xl p-3 space-y-2.5 text-xs">
+                <div class="grid grid-cols-2 gap-2">
+                    <div class="col-span-2">
+                        <label class="text-[10px] text-slate-400">ชื่อแหล่งไฟเบอร์</label>
+                        <input type="text" id="new-fb-name" placeholder="เช่น เม็ดเจีย, ผักโขมลวก, ไฟเบอร์ผง"
+                            class="w-full bg-slate-900 border border-slate-800 rounded-xl px-2.5 py-1.5 text-white mt-0.5" />
+                    </div>
+                    <div>
+                        <label class="text-[10px] text-slate-400">1 หน่วยเสิร์ฟหนัก (g)</label>
+                        <input type="number" step="any" id="new-fb-grams" value="10"
+                            class="w-full bg-slate-900 border border-slate-800 rounded-xl px-2.5 py-1.5 text-white font-bold mt-0.5" />
+                    </div>
+                    <div>
+                        <label class="text-[10px] text-lime-300">ไฟเบอร์ต่อ 1 หน่วย (g)</label>
+                        <input type="number" step="any" id="new-fb-fiber" value="3.4"
+                            class="w-full bg-slate-900 border border-slate-800 rounded-xl px-2.5 py-1.5 text-lime-400 font-bold mt-0.5" />
+                    </div>
+                    <div>
+                        <label class="text-[10px] text-slate-400">พลังงาน/หน่วย (kcal)</label>
+                        <input type="number" step="any" id="new-fb-cal" value="48"
+                            class="w-full bg-slate-900 border border-slate-800 rounded-xl px-2.5 py-1.5 text-white mt-0.5" />
+                    </div>
+                    <div>
+                        <label class="text-[10px] text-sky-300">น้ำแนะนำต่อ 1 หน่วย (ml)</label>
+                        <input type="number" step="any" id="new-fb-water" value="150"
+                            class="w-full bg-slate-900 border border-slate-800 rounded-xl px-2.5 py-1.5 text-sky-300 font-bold mt-0.5" />
+                    </div>
+                    <div>
+                        <label class="text-[10px] text-slate-400">คาร์บ / น้ำตาล (g)</label>
+                        <div class="flex gap-1 mt-0.5">
+                            <input type="number" step="any" id="new-fb-carbs" value="4.2" placeholder="C" class="w-1/2 bg-slate-900 border border-slate-800 rounded-xl px-2 py-1.5 text-white text-center" />
+                            <input type="number" step="any" id="new-fb-sugar" value="0" placeholder="Sugar" class="w-1/2 bg-slate-900 border border-slate-800 rounded-xl px-2 py-1.5 text-white text-center" />
+                        </div>
+                    </div>
+                    <div>
+                        <label class="text-[10px] text-slate-400">โปรตีน / ไขมัน (g)</label>
+                        <div class="flex gap-1 mt-0.5">
+                            <input type="number" step="any" id="new-fb-prot" value="1.6" placeholder="P" class="w-1/2 bg-slate-900 border border-slate-800 rounded-xl px-2 py-1.5 text-white text-center" />
+                            <input type="number" step="any" id="new-fb-fat" value="3.1" placeholder="Fat" class="w-1/2 bg-slate-900 border border-slate-800 rounded-xl px-2 py-1.5 text-white text-center" />
+                        </div>
+                    </div>
+                </div>
+                <button type="button" onclick="saveNewFiberSource()" class="w-full bg-lime-600 hover:bg-lime-500 text-slate-950 font-bold py-2 rounded-xl">
+                    💾 บันทึกแหล่งไฟเบอร์นี้ไว้ในรายการ
+                </button>
+            </div>
+        ` : ''}
+
+        <div class="space-y-2 text-xs">
+            <select onchange="selectFiberSource(this.value)"
+                class="w-full bg-slate-950 border border-slate-800 rounded-xl px-3 py-2 text-white font-semibold focus:outline-none focus:border-lime-500">
+                ${window.savedFiberSources.map(f => `
+                    <option value="${f.id}" ${f.id === src?.id ? 'selected' : ''}>
+                        ${f.name} (ไฟเบอร์ ${f.fiber}g / ${f.servingGrams}g)
+                    </option>
+                `).join('')}
+            </select>
+
+            <div class="bg-slate-950 border border-slate-800 rounded-2xl p-2.5 flex items-center justify-between gap-2">
+                <div class="flex-1">
+                    <span class="text-[10px] text-slate-400 block">ต้องการไฟเบอร์เพิ่มอีกเท่าไร (กรัม)?</span>
+                    <input type="number" step="any" id="fiber-target-grams" oninput="calcFiberBooster()"
+                        value="${remFiber > 0 ? remFiber : ''}" placeholder="เช่น 5"
+                        class="w-full bg-transparent text-white text-base font-bold mt-0.5 focus:outline-none" />
+                </div>
+                <button type="button" onclick="fillMissingFiberToBooster()"
+                    class="bg-lime-500/20 hover:bg-lime-500/30 border border-lime-500/40 text-lime-300 text-[11px] font-bold px-3 py-2 rounded-xl shrink-0 text-right">
+                    🌱 ดึงไฟเบอร์ที่ขาดวันนี้<br><span class="text-white">(${remFiber}g)</span>
+                </button>
+            </div>
+        </div>
+
+        <div id="fiber-calc-result" class="bg-slate-950/90 border border-slate-800 rounded-2xl p-3 text-xs"></div>
+    `;
+
+    calcFiberBooster();
+}
