@@ -66,15 +66,37 @@
 
     <div id="fin-receipt-status" class="hidden text-[11px] bg-slate-950 border border-amber-500/40 text-amber-300 px-3 py-2 rounded-xl"></div>
 
-    <!-- แถบปุ่มบันทึกไว 1 คลิก (ดึงจากรายการประจำ + เพิ่ม/ลบปุ่มลัดได้) -->
+    <!-- แถบปุ่มบันทึกไว 1 คลิก (เรียงเป็นกริด 2 คอลัมน์ อ่านง่าย ไม่ต้องปัดแนวนอน) -->
     <div class="space-y-1.5">
       <div class="flex items-center justify-between text-[10px] text-slate-400">
-        <span><i class="fa-solid fa-bolt text-amber-400 mr-1"></i>เมนูลัดซื้อประจำ (แตะ 1 ครั้งเพื่อบันทึกทันที)</span>
-        <button type="button" onclick="toggleFinPresetEditMode()" id="fin-preset-edit-btn" class="text-sky-400 hover:underline font-semibold">
-          <i class="fa-solid fa-sliders mr-0.5"></i> จัดการปุ่ม
-        </button>
+        <span><i class="fa-solid fa-bolt text-amber-400 mr-1"></i>เมนูลัดซื้อประจำ</span>
+        <div class="flex items-center gap-2">
+          <button type="button" onclick="toggleFinAddPresetForm()" id="fin-add-preset-btn" class="text-emerald-400 hover:underline font-semibold">
+            <i class="fa-solid fa-plus mr-0.5"></i> เพิ่มปุ่ม
+          </button>
+          <button type="button" onclick="toggleFinPresetEditMode()" id="fin-preset-edit-btn" class="text-sky-400 hover:underline font-semibold">
+            <i class="fa-solid fa-sliders mr-0.5"></i> จัดการปุ่ม
+          </button>
+        </div>
       </div>
-      <div id="fin-quick-presets-bar" class="v59-dark-scroll flex gap-1.5 overflow-x-auto pb-1"></div>
+
+      <!-- กล่องเพิ่มเมนูลัดแบบไม่ต้องใช้ prompt() -->
+      <div id="fin-add-preset-form" class="hidden bg-slate-950/95 border border-emerald-500/35 rounded-2xl p-2.5 space-y-2 text-xs">
+        <div class="grid grid-cols-12 gap-1.5">
+          <input type="text" id="fin-new-preset-title" placeholder="ชื่อรายการ เช่น กาแฟดำ"
+            class="col-span-7 bg-slate-900 border border-slate-800 rounded-xl px-2.5 py-1.5 text-white placeholder-slate-500 focus:outline-none focus:border-emerald-500" />
+          <input type="number" step="any" id="fin-new-preset-amount" placeholder="ราคา (บ.)"
+            class="col-span-5 bg-slate-900 border border-slate-800 rounded-xl px-2.5 py-1.5 text-white placeholder-slate-500 focus:outline-none focus:border-emerald-500" />
+        </div>
+        <div class="flex items-center justify-between gap-2">
+          <span class="text-[10px] text-slate-400">ใช้หมวดหมู่ที่เลือกอยู่ในฟอร์มด้านล่าง</span>
+          <button type="button" onclick="submitNewFinancePreset()" class="bg-emerald-600 hover:bg-emerald-500 text-white text-[11px] font-bold px-3 py-1 rounded-xl">
+            บันทึกปุ่มลัด
+          </button>
+        </div>
+      </div>
+
+      <div id="fin-quick-presets-bar" class="grid grid-cols-2 gap-1.5"></div>
     </div>
 
     <!-- ฟอร์มกรอก + ระบบเดาคำอัตโนมัติจากประวัติ -->
