@@ -4,6 +4,7 @@
 
 let currentFinEntryType = 'expense';
 let isFinPresetEditMode = false;
+let isFinAddPresetOpen = false;
 
 const FIN_CAT_META = {
     food:      { icon: '🍱', label: 'อาหาร & เครื่องดื่ม', color: 'bg-emerald-400', text: 'text-emerald-300' },
@@ -178,6 +179,9 @@ function renderFinancePage() {
 // ------------------------------------------
 // แถบปุ่มเมนูลัดซื้อประจำ (เพิ่ม / ลบ / กดใช้งานได้)
 // ------------------------------------------
+// ------------------------------------------
+// แถบปุ่มเมนูลัดซื้อประจำ (เพิ่ม / ลบ / กดใช้งานได้)
+// ------------------------------------------
 function renderFinancePresetsBar() {
     const bar = document.getElementById('fin-quick-presets-bar');
     if (!bar) return;
@@ -190,37 +194,115 @@ function renderFinancePresetsBar() {
             : '<i class="fa-solid fa-sliders mr-0.5"></i> จัดการปุ่ม';
     }
 
-    let html = presets.map((p, idx) => {
-        const meta = FIN_CAT_META[p.category] || FIN_CAT_META.food;
+    const addForm = document.getElementById('fin-add-preset-form');
+    if (addForm) {
+        addForm.classList.toggle('hidden', !isFinAddPresetOpen);
+    }
+
+    bar.innerHTML = presets.map((p, idx) => {
+        const meta = FIN_CAT_META[p.category] || FIN_CAT_META.other;
         const safeTitle = (p.title || '').replace(/'/g, "\\'");
+
         if (isFinPresetEditMode) {
             return `
-                <div class="shrink-0 flex items-center gap-1 bg-rose-950/60 border border-rose-500/40 rounded-xl px-2.5 py-1.5 text-[11px] text-rose-200">
-                    <span>${meta.icon} ${p.title} (${p.amount} บ.)</span>
-                    <button type="button" onclick="deleteFinancePreset(${idx})" class="ml-1 text-rose-400 hover:text-white font-bold px-1">×</button>
+                <div class="flex items-center justify-between gap-1 bg-rose-950/60 border border-rose-500/40 rounded-xl px-2.5 py-2 text-[11px] text-rose-200">
+                    <span class="truncate">${meta.icon} ${p.title} <b class="text-amber-300">${p.amount} บ.</b></span>
+                    <button type="button" onclick="deleteFinancePreset(${idx})" title="ลบปุ่มนี้"
+                        class="shrink-0 bg-rose-900/80 hover:bg-rose-700 text-white font-bold px-2 py-0.5 rounded-lg">×</button>
                 </div>
             `;
         }
+
         return `
-            <button type="button" onclick="quickAddFinance('${safeTitle}', ${Number(p.amount)}, '${p.category}')"
-                class="shrink-0 bg-slate-950 hover:bg-slate-800 border border-slate-800 hover:border-emerald-500/40 rounded-xl px-2.5 py-1.5 text-[11px] text-slate-200 transition">
-                + ${meta.icon} ${p.title} <span class="text-amber-300 font-semibold">${p.amount} บ.</span>
-            </button>
+            <div class="flex items-center bg-slate-950 hover:bg-slate-800/90 border border-slate-800 hover:border-emerald-500/40 rounded-xl overflow-hidden transition">
+                <button type="button" onclick="quickAddFinance('${safeTitle}', ${Number(p.amount)}, '${p.category}')"
+                    class="flex-1 min-w-0 px-2.5 py-2 text-left text-[11px] text-slate-200 flex items-center justify-between gap-1">
+                    <span class="truncate">${meta.icon} ${p.title}</span>
+                    <span class="text-amber-300 font-bold shrink-0">${p.amount} บ.</span>
+                </button>
+                <button type="button" onclick="fillPresetIntoForm('${safeTitle}', ${Number(p.amount)}, '${p.category}')"
+                    title="เติมลงช่องกรอกเพื่อแก้ราคาก่อนบันทึก"
+                    class="px-2 py-2 text-[10px] text-slate-400 hover:text-sky-300 border-l border-slate-800/80 shrink-0">
+                    <i class="fa-solid fa-pen"></i>
+                </button>
+            </div>
         `;
     }).join('');
-
-    html += `
-        <button type="button" onclick="promptAddFinancePreset()"
-            class="shrink-0 bg-indigo-600/20 hover:bg-indigo-600/35 border border-indigo-500/40 rounded-xl px-2.5 py-1.5 text-[11px] text-indigo-300 font-semibold transition">
-            <i class="fa-solid fa-plus mr-0.5"></i> เพิ่มเมนูลัด
-        </button>
-    `;
-
-    bar.innerHTML = html;
 }
 
 function toggleFinPresetEditMode() {
     isFinPresetEditMode = !isFinPresetEditMode;
+    if (isFinPresetEditMode) isFinAddPresetOpen = false;
+    renderFinancePresetsBar();
+}
+
+function toggleFinAddPresetForm() {
+    isFinAddPresetOpen = !isFinAddPresetOpen;
+    if (isFinAddPresetOpen) isFinPresetEditMode = false;
+    renderFinancePresetsBar();
+    if (isFinAddPresetOpen) {
+        setTimeout(() => document.getElementById('fin-new-preset-title')?.focus(), 30);
+    }
+}
+
+function submitNewFinancePreset() {
+    const titleEl = document.getElementById('fin-new-preset-title');
+    const amountEl = document.getElementById('fin-new-preset-amount');
+    const title = (titleEl?.value || '').trim();
+    const amount = parseFloat(amountEl?.value);
+    if (!title || isNaN(amount) || amount <= 0) return;
+
+    const category = document.getElementById('fin-category')?.value || 'food';
+    const presets = getFinancePresets();
+    presets.push({ title, amount: fmtPrecise(amount, 2), category });
+    isFinAddPresetOpen = false;
+    if (titleEl) titleEl.value = '';
+    if (amountEl) amountEl.value = '';
+    saveDataAndSync();
+    renderFinancePresetsBar();
+}
+
+function fillPresetIntoForm(title, amount, category) {
+    setFinanceEntryType('expense');
+    const titleInput = document.getElementById('fin-title');
+    const amountInput = document.getElementById('fin-amount');
+    const catSelect = document.getElementById('fin-category');
+    if (titleInput) titleInput.value = title;
+    if (amountInput) {
+        amountInput.value = amount;
+        amountInput.focus();
+    }
+    if (catSelect && FIN_CAT_META[category]) catSelect.value = category;
+}
+
+function saveCurrentFormAsPreset() {
+    const title = (document.getElementById('fin-title')?.value || '').trim();
+    const amount = parseFloat(document.getElementById('fin-amount')?.value);
+    const category = document.getElementById('fin-category')?.value || 'food';
+
+    if (!title || isNaN(amount) || amount <= 0) {
+        isFinAddPresetOpen = true;
+        renderFinancePresetsBar();
+        setTimeout(() => document.getElementById('fin-new-preset-title')?.focus(), 30);
+        return;
+    }
+
+    const presets = getFinancePresets();
+    const exists = presets.some(p => p.title.toLowerCase() === title.toLowerCase() && Number(p.amount) === amount);
+    if (!exists) {
+        presets.push({ title, amount: fmtPrecise(amount, 2), category });
+        saveDataAndSync();
+        renderFinancePresetsBar();
+        alert(`เพิ่ม "${title} (${amount} บ.)" เป็นปุ่มเมนูลัดเรียบร้อยครับ`);
+    } else {
+        alert('มีเมนูนี้อยู่ในปุ่มลัดแล้วครับ');
+    }
+}
+
+function deleteFinancePreset(idx) {
+    const presets = getFinancePresets();
+    presets.splice(idx, 1);
+    saveDataAndSync();
     renderFinancePresetsBar();
 }
 
@@ -233,32 +315,6 @@ function promptAddFinancePreset() {
     const category = document.getElementById('fin-category')?.value || 'food';
     const presets = getFinancePresets();
     presets.push({ title: title.trim(), amount: fmtPrecise(amount, 2), category });
-    saveDataAndSync();
-}
-
-function saveCurrentFormAsPreset() {
-    const title = (document.getElementById('fin-title').value || '').trim();
-    const amount = parseFloat(document.getElementById('fin-amount').value);
-    const category = document.getElementById('fin-category').value || 'food';
-
-    if (!title || isNaN(amount) || amount <= 0) {
-        return promptAddFinancePreset();
-    }
-
-    const presets = getFinancePresets();
-    const exists = presets.some(p => p.title.toLowerCase() === title.toLowerCase() && Number(p.amount) === amount);
-    if (!exists) {
-        presets.push({ title, amount: fmtPrecise(amount, 2), category });
-        saveDataAndSync();
-        alert(`เพิ่ม "${title} (${amount} บ.)" เป็นปุ่มเมนูลัดเรียบร้อยครับ`);
-    } else {
-        alert('มีเมนูนี้อยู่ในปุ่มลัดแล้วครับ');
-    }
-}
-
-function deleteFinancePreset(idx) {
-    const presets = getFinancePresets();
-    presets.splice(idx, 1);
     saveDataAndSync();
 }
 
